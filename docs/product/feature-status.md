@@ -11,8 +11,10 @@ Legend:
 - ❌ **Not implemented** — the boundary exists and fails loudly; no functionality
   is claimed.
 
-Last verified: full backend suite **262 passed, 1 skipped** (opt-in real-model
-smoke test) on Python 3.10 / SQLite.
+Last verified: full backend suite **294 passed, 1 skipped** (opt-in real-model
+smoke test) on Python 3.10 / SQLite, plus a live browser run of the
+knowledge-to-assessment journey against the development API (real source
+ingestion, learner submission, deterministic grading, persisted result).
 
 A route-by-route audit of the knowledge-to-assessment surface (backend, tests,
 frontend consumers, CI) lives in
@@ -56,6 +58,8 @@ frontend consumers, CI) lives in
 | Document + passage storage with content hashing | ✅ | `extraction.py`, models |
 | Deterministic extraction (sentence/keyword baseline) | ✅ | `test_extraction.py` |
 | Claim extraction with passage citation | ✅ | `test_extraction.py` |
+| Source catalogue with recorded provenance | ✅ | `GET /topics/{id}/sources`; `test_knowledge_assessment_journey.py` |
+| Evidence passage reads with document/source provenance | ✅ | `GET /topics/{id}/passages`; `test_knowledge_assessment_journey.py` |
 | LLM extraction | ❌ | `LLM_PROVIDER=none`; `UnconfiguredLLMExtractor` raises |
 
 ## 4. Knowledge graph
@@ -286,6 +290,13 @@ for the API contract, and the manual end-to-end runs above.
 | Deterministic check: code (run + stdout compare) | ✅ | `test_grading.py` |
 | Deterministic check: prose evidence (requires review) | ✅ | `test_grading.py` |
 | Rubric-based scoring with per-criterion results | ✅ | `test_grading.py` |
+| Multi-element checks persist one evidence span per matched item | ✅ | `test_grading.py`; numeric checks cite the token as written |
+| Question catalogue scoped to visible topics (no answer key) | ✅ | `GET /questions`; `test_knowledge_assessment_journey.py` |
+| Answer key (`reference_answer`, `checks`) shown only to topic authors | ✅ | `GET /questions/{id}`; learner receives `reference_visible=false` |
+| Rubric `check` / `acceptable_alternatives` redacted for learners | ✅ | `GET /questions/{id}/rubrics`; `checks_visible=false` |
+| Attempt history for the signed-in learner only | ✅ | `GET /assessments`; `test_knowledge_assessment_journey.py` |
+| Attempt result survives refresh and re-login | ✅ | persisted `GET /assessments/{id}`; live browser run |
+| Knowledge-to-assessment UI (browse → rubric → submit → results) | ✅ | `/questions`, `/questions/:id`, `/knowledge/:id`; live browser run |
 | Code sandbox | ⚠️ baseline | Subprocess isolation, time limit, dangerous-import rejection; **not** a hardened multi-tenant sandbox |
 
 ## 7. Mastery & diagnosis (LearnTrace)

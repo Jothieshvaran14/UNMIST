@@ -130,3 +130,38 @@ def test_grade_response_awards_and_withholds_marks(db_session):
     assert results["c1"].points == 3
     assert results["c2"].points == 0
     assert results["c2"].explanation
+
+
+def test_multi_element_check_persists_a_span_per_matched_item(db_session):
+    from _db_helpers import make_user
+
+    question = _question(db_session)
+    rubric = _rubric(
+        db_session,
+        question,
+        [
+            {
+                "id": "method",
+                "description": "Mentions both mechanisms",
+                "max_points": 2,
+                "check": {"kind": "contains_all", "all": ["caching", "indexing"]},
+            }
+        ],
+    )
+    user = make_user(db_session, email="spans@example.com")
+    attempt = AssessmentAttempt(question_id=question.id, learner_id=user.id, status="in_progress")
+    db_session.add(attempt)
+    db_session.flush()
+
+    grading.grade_response(
+        db_session,
+        attempt=attempt,
+        rubric=rubric,
+        response_text="Caching and indexing both help.",
+    )
+    result = (
+        db_session.query(CriterionResult)
+        .where(CriterionResult.attempt_id == attempt.id)
+        .one()
+    )
+    assert [span["text"] for span in result.evidence_spans] == ["Caching", "indexing"]

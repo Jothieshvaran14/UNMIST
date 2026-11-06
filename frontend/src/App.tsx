@@ -7,6 +7,9 @@
  *   /documents/:documentId     Document detail + processing workspace
  *   /documents/:documentId/segments   Segment review workspace
  *   /knowledge                 Knowledge Map
+ *   /knowledge/:topicId        Topic detail: sources, passages, questions
+ *   /questions                 Question catalogue
+ *   /questions/:questionId     Question, rubric, attempt and results
  *   /learntrace                Prerequisite-gap diagnosis
  *   /assessments               Assessments
  *   /retention                 Retention
@@ -35,6 +38,15 @@ import { NotFoundPage } from "@/pages/NotFoundPage";
 // workflow loads first.
 const KnowledgePage = lazy(() =>
   import("@/pages/KnowledgePage").then((m) => ({ default: m.KnowledgePage })),
+);
+const TopicDetailPage = lazy(() =>
+  import("@/pages/TopicDetailPage").then((m) => ({ default: m.TopicDetailPage })),
+);
+const QuestionCataloguePage = lazy(() =>
+  import("@/pages/QuestionCataloguePage").then((m) => ({ default: m.QuestionCataloguePage })),
+);
+const QuestionDetailPage = lazy(() =>
+  import("@/pages/QuestionDetailPage").then((m) => ({ default: m.QuestionDetailPage })),
 );
 const AssessmentsPage = lazy(() =>
   import("@/pages/AssessmentsPage").then((m) => ({ default: m.AssessmentsPage })),
@@ -112,6 +124,9 @@ function AppRoutes() {
           <Route path="/documents/:documentId" element={<DocumentDetailPage />} />
           <Route path="/documents/:documentId/segments" element={<SegmentWorkspacePage />} />
           <Route path="/knowledge" element={<KnowledgePage />} />
+          <Route path="/knowledge/:topicId" element={<TopicDetailPage />} />
+          <Route path="/questions" element={<QuestionCataloguePage />} />
+          <Route path="/questions/:questionId" element={<QuestionDetailPage />} />
           <Route path="/learntrace" element={<LearnTracePage />} />
           <Route path="/assessments" element={<AssessmentsPage />} />
           <Route path="/retention" element={<RetentionPage />} />

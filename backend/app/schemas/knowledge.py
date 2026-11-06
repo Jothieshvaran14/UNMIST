@@ -11,6 +11,10 @@ from pydantic import BaseModel, ConfigDict, Field
 class TopicCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=300)
     description: Optional[str] = None
+    # Optional tenant context. A personal topic (the default) is private to its
+    # creator; an organization topic is shared with that organization's members
+    # and requires an authoring role there.
+    org_id: Optional[str] = None
 
 
 class TopicResponse(BaseModel):
@@ -84,3 +88,39 @@ class GraphVersionResponse(BaseModel):
 
 class RollbackRequest(BaseModel):
     target_version: int = Field(ge=1)
+
+
+class SourceSummaryResponse(BaseModel):
+    """A source in a topic's catalogue, with its provenance and size.
+
+    Only the provenance already recorded at ingestion is returned: licence
+    status, publisher, origin URL, verification state and when it was
+    retrieved. Nothing here is inferred.
+    """
+
+    id: str
+    source_type: str
+    canonical_url: Optional[str]
+    publisher: Optional[str]
+    title: Optional[str]
+    license_status: str
+    license_detail: Optional[str]
+    verification_status: str
+    retrieved_at: Optional[datetime]
+    document_count: int
+    passage_count: int
+
+
+class PassageResponse(BaseModel):
+    """One stored evidence passage plus the provenance of its document."""
+
+    id: str
+    document_id: str
+    locator: Optional[str]
+    text: str
+    document_title: Optional[str]
+    source_id: str
+    source_title: Optional[str]
+    publisher: Optional[str]
+    canonical_url: Optional[str]
+    license_status: str

@@ -237,6 +237,35 @@ export interface GraphVersion {
   created_at: string;
 }
 
+/** `SourceSummaryResponse` — recorded provenance only, never inferred. */
+export interface SourceSummary {
+  id: string;
+  source_type: string;
+  canonical_url: string | null;
+  publisher: string | null;
+  title: string | null;
+  license_status: string;
+  license_detail: string | null;
+  verification_status: string;
+  retrieved_at: string | null;
+  document_count: number;
+  passage_count: number;
+}
+
+/** `PassageResponse` — one stored evidence passage plus document provenance. */
+export interface Passage {
+  id: string;
+  document_id: string;
+  locator: string | null;
+  text: string;
+  document_title: string | null;
+  source_id: string;
+  source_title: string | null;
+  publisher: string | null;
+  canonical_url: string | null;
+  license_status: string;
+}
+
 /* ------------------------------------------------------------------ */
 /* Learning (`backend/app/schemas/learning.py`)                        */
 /* ------------------------------------------------------------------ */
@@ -291,6 +320,103 @@ export interface ReviewItem {
   id?: string;
   schedule_id?: string;
   [key: string]: unknown;
+}
+
+/* ------------------------------------------------------------------ */
+/* Questions, rubrics, attempts                                        */
+/* ------------------------------------------------------------------ */
+
+/**
+ * `QuestionSummaryResponse` — a catalogue entry.
+ *
+ * Deliberately carries no `reference_answer` or `checks`: a listing is
+ * readable by learners, so the backend never puts grading material in it.
+ */
+export interface QuestionSummary {
+  id: string;
+  topic_id: string;
+  objective_id: string | null;
+  version: number;
+  prompt: string;
+  question_type: string;
+  created_at: string;
+}
+
+/**
+ * `QuestionResponse`.
+ *
+ * `reference_answer` and `checks` are populated only for topic authors.
+ * `reference_visible` says which case this is, so the UI can state that the
+ * grading key is withheld rather than imply the question has none.
+ */
+export interface Question extends QuestionSummary {
+  reference_answer: string | null;
+  checks: Array<Record<string, unknown>>;
+  reference_visible: boolean;
+}
+
+/** `RubricCriterion` — `check` and `acceptable_alternatives` are empty for learners. */
+export interface RubricCriterion {
+  id: string;
+  description: string;
+  max_points: number;
+  check: Record<string, unknown>;
+  partial_credit: boolean;
+  acceptable_alternatives: string[];
+}
+
+/** `RubricResponse` — `checks_visible` is false when grading material is redacted. */
+export interface Rubric {
+  id: string;
+  question_id: string;
+  version: number;
+  criteria: RubricCriterion[];
+  checks_visible: boolean;
+  created_at: string;
+}
+
+/** A citation into the learner's own response (offsets + exact text). */
+export interface EvidenceSpan {
+  start: number;
+  end: number;
+  text: string;
+}
+
+/** `CriterionResultResponse` — one graded rubric criterion. */
+export interface CriterionResult {
+  criterion_id: string;
+  points: number;
+  max_points: number;
+  evidence_spans: EvidenceSpan[];
+  explanation: string | null;
+  confidence: number;
+  review_status: string;
+}
+
+/** `AttemptResponse` — a persisted attempt with criterion-level results. */
+export interface Attempt {
+  id: string;
+  question_id: string;
+  status: string;
+  score: number;
+  max_score: number;
+  rubric_version: number | null;
+  evaluator_version: string;
+  submitted_at: string | null;
+  criterion_results: CriterionResult[];
+}
+
+/** `AttemptSummaryResponse` — one row of the learner's own history. */
+export interface AttemptSummary {
+  id: string;
+  question_id: string;
+  status: string;
+  score: number;
+  max_score: number;
+  rubric_version: number | null;
+  evaluator_version: string;
+  submitted_at: string | null;
+  created_at: string;
 }
 
 /* ------------------------------------------------------------------ */

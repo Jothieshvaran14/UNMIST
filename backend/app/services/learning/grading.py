@@ -19,6 +19,32 @@ from ...models.learning import AssessmentAttempt, CriterionResult, Question, Rub
 EVALUATOR_VERSION = "deterministic-rubriclens-v1"
 
 
+def _evidence_spans(evidence: dict) -> list[dict]:
+    """Normalise checker evidence into the response contract.
+
+    ``CriterionResult.evidence_spans`` is a list of spans, and the API/UI read
+    ``span["text"]`` from each entry. Some checkers naturally produce one span
+    (``numeric``, ``regex``) while multi-element checkers produce a mapping of
+    item -> span (``contains_all``, ``contains_any``, ``prose_evidence``), and
+    the code checker reports stdout rather than a response span. Flattening
+    here keeps every consumer on one shape instead of leaking the checker's
+    internal representation into persisted results.
+    """
+    if not evidence:
+        return []
+    if {"start", "end", "text"} <= evidence.keys():
+        return [evidence]
+    spans: list[dict] = []
+    for value in evidence.values():
+        if isinstance(value, dict) and "text" in value:
+            spans.append(value)
+        else:
+            # Non-span evidence (for example captured stdout). It is still
+            # shown, but it is not a citation into the response.
+            spans.append({"text": str(value)})
+    return spans
+
+
 def get_question(session: Session, question_id: str) -> Question:
     question = session.get(Question, question_id)
     if question is None:
@@ -104,7 +130,7 @@ def grade_response(
                 criterion_id=criterion_id,
                 points=points,
                 max_points=max_points,
-                evidence_spans=[result.evidence] if result.evidence else [],
+                evidence_spans=_evidence_spans(result.evidence),
                 explanation=result.detail,
                 confidence=result.confidence,
                 review_status="review" if result.requires_review else "auto",

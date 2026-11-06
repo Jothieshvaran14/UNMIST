@@ -194,7 +194,16 @@ export function KnowledgePage() {
               <Card
                 title={selected.name}
                 icon={<BrainCircuit />}
-                action={<Badge tone="neutral">v · {selected.slug}</Badge>}
+                action={
+                  <div className="row gap-2">
+                    <Badge tone="neutral">v · {selected.slug}</Badge>
+                    <Link to={`/knowledge/${encodeURIComponent(selected.id)}`}>
+                      <Button size="sm" variant="secondary" icon={<ChevronRight />}>
+                        Sources & questions
+                      </Button>
+                    </Link>
+                  </div>
+                }
               >
                 <div className="stack gap-4">
                   <p className="text-sm text-secondary">

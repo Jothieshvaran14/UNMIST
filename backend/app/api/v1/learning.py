@@ -17,22 +17,26 @@ from ...models.learning import (
     Rubric,
 )
 from ...models.user import User
+from ...schemas.common import Page
 from ...schemas.learning import (
     AttemptCreateRequest,
     AttemptResponse,
     AttemptSubmitRequest,
+    AttemptSummaryResponse,
     CriterionResultResponse,
     DiagnosisCreateRequest,
     DiagnosisResponse,
     MasteryResponse,
     QuestionCreateRequest,
     QuestionResponse,
+    QuestionSummaryResponse,
     ReviewResponse,
     ReviewSubmitRequest,
     RubricCreateRequest,
     RubricResponse,
 )
-from ...security.dependencies import get_current_user
+from ...security.dependencies import get_current_user, get_membership
+from ...security.rbac import role_at_least
 from ...services.audit import record_audit
 from ...services.knowledge import graph_service
 from ...services.learning import diagnosis as diagnosis_service
@@ -42,6 +46,45 @@ from ...services.learning import progress as progress_service
 from ...services.retention import scheduling as retention_service
 
 router = APIRouter(tags=["learning"])
+
+
+def _is_topic_author(session: Session, *, topic: Topic, user: User) -> bool:
+    """Whether ``user`` may see a topic's grading material.
+
+    Reading a topic is not the same as authoring its assessments:
+
+      * a personal topic is readable only by its creator, who is therefore its
+        author;
+      * an organization topic is readable by every member, but only roles at or
+        above ``faculty`` may author — a learner must not receive
+        ``reference_answer`` or ``checks.expected``, which *are* the answer key.
+    """
+    if getattr(user, "is_superuser", False):
+        return True
+    if topic.org_id is None:
+        return topic.created_by == user.id
+    membership = get_membership(session, user.id, topic.org_id)
+    return membership is not None and role_at_least(membership.role, "faculty")
+
+
+def _question_response(question: Question, *, reference_visible: bool) -> QuestionResponse:
+    """Serialise a question, withholding the answer key from learners.
+
+    ``reference_answer`` and ``checks`` stay in the database; they are simply
+    not returned unless the caller may author assessments for the topic.
+    """
+    return QuestionResponse(
+        id=question.id,
+        topic_id=question.topic_id,
+        objective_id=question.objective_id,
+        version=question.version,
+        prompt=question.prompt,
+        question_type=question.question_type,
+        reference_answer=question.reference_answer if reference_visible else None,
+        checks=list(question.checks or []) if reference_visible else [],
+        reference_visible=reference_visible,
+        created_at=question.created_at,
+    )
 
 
 def _load_authorized_question(
@@ -124,7 +167,50 @@ def create_question(
         resource_id=question.id,
     )
     session.commit()
-    return question
+    return _question_response(question, reference_visible=True)
+
+
+@router.get("/questions", response_model=Page[QuestionSummaryResponse])
+def list_questions(
+    topic_id: Optional[str] = None,
+    limit: int = 20,
+    offset: int = 0,
+    actor: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+):
+    """The question catalogue the caller may browse.
+
+    Scoped through the same visibility rule as single-topic reads (personal
+    topics only for their creator, organization topics for members), so a
+    listing can never reveal another tenant's questions. The payload is
+    :class:`QuestionSummaryResponse` — a catalogue entry never includes the
+    answer key.
+    """
+    from ...api.deps import pagination
+
+    page = pagination(limit=limit, offset=offset)
+    if topic_id is not None:
+        topic = graph_service.get_topic(session, topic_id)
+        graph_service.authorize_topic_access(session, topic=topic, user=actor)
+        scope = [Question.topic_id == topic.id]
+    else:
+        scope = [Question.topic_id.in_(graph_service.visible_topic_ids(actor.id))]
+
+    total = int(session.query(Question).where(*scope).count())
+    rows = (
+        session.query(Question)
+        .where(*scope)
+        .order_by(Question.created_at.desc(), Question.id.desc())
+        .offset(page.offset)
+        .limit(page.limit)
+        .all()
+    )
+    return Page.create(
+        [QuestionSummaryResponse.model_validate(row) for row in rows],
+        total,
+        page.limit,
+        page.offset,
+    )
 
 
 @router.get("/questions/{question_id}", response_model=QuestionResponse)
@@ -134,7 +220,10 @@ def get_question(
     session: Session = Depends(get_db),
 ):
     question = _load_authorized_question(session, question_id, actor)
-    return question
+    topic = graph_service.get_topic(session, question.topic_id)
+    return _question_response(
+        question, reference_visible=_is_topic_author(session, topic=topic, user=actor)
+    )
 
 
 @router.post("/questions/{question_id}/rubrics", response_model=RubricResponse, status_code=201)
@@ -176,13 +265,44 @@ def list_rubrics(
     actor: User = Depends(get_current_user),
     session: Session = Depends(get_db),
 ):
+    """Rubric versions for a question, with answer-bearing fields redacted.
+
+    A learner needs the criteria to understand how they will be assessed, but
+    ``check.expected`` and ``acceptable_alternatives`` encode the answer. Those
+    two fields are returned only to topic authors; everyone else receives the
+    criterion id, description, points and partial-credit flag with
+    ``checks_visible=false``.
+    """
     question = _load_authorized_question(session, question_id, actor)
-    return list(
+    topic = graph_service.get_topic(session, question.topic_id)
+    reveal_checks = _is_topic_author(session, topic=topic, user=actor)
+    rubrics = (
         session.query(Rubric)
         .where(Rubric.question_id == question.id)
         .order_by(Rubric.version.desc())
         .all()
     )
+    if reveal_checks:
+        return [RubricResponse.model_validate(rubric) for rubric in rubrics]
+    return [
+        RubricResponse(
+            id=rubric.id,
+            question_id=rubric.question_id,
+            version=rubric.version,
+            criteria=[
+                {
+                    **{key: value for key, value in dict(criterion).items()
+                       if key not in {"check", "acceptable_alternatives"}},
+                    "check": {},
+                    "acceptable_alternatives": [],
+                }
+                for criterion in (rubric.criteria or [])
+            ],
+            checks_visible=False,
+            created_at=rubric.created_at,
+        )
+        for rubric in rubrics
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -204,6 +324,44 @@ def create_attempt(
     )
     session.commit()
     return _attempt_response(session, attempt)
+
+
+@router.get("/assessments", response_model=Page[AttemptSummaryResponse])
+def list_attempts(
+    question_id: Optional[str] = None,
+    limit: int = 20,
+    offset: int = 0,
+    actor: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+):
+    """The caller's own attempts, newest first.
+
+    Always scoped to ``learner_id == actor.id``: an attempt carries a learner's
+    submitted answer and score, so it is private to that learner. Filtering by
+    ``question_id`` lets a question page recover its own history after a
+    refresh without reading anyone else's.
+    """
+    from ...api.deps import pagination
+
+    page = pagination(limit=limit, offset=offset)
+    scope = [AssessmentAttempt.learner_id == actor.id]
+    if question_id is not None:
+        scope.append(AssessmentAttempt.question_id == question_id)
+    total = int(session.query(AssessmentAttempt).where(*scope).count())
+    rows = (
+        session.query(AssessmentAttempt)
+        .where(*scope)
+        .order_by(AssessmentAttempt.created_at.desc(), AssessmentAttempt.id.desc())
+        .offset(page.offset)
+        .limit(page.limit)
+        .all()
+    )
+    return Page.create(
+        [AttemptSummaryResponse.model_validate(row) for row in rows],
+        total,
+        page.limit,
+        page.offset,
+    )
 
 
 @router.get("/assessments/{attempt_id}", response_model=AttemptResponse)

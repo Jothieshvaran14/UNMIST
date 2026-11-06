@@ -9,6 +9,8 @@
 
 import { request, uploadWithProgress, type UploadProgress } from "./http";
 import type {
+  Attempt,
+  AttemptSummary,
   Diagnosis,
   DocumentProcessingStatus,
   DocumentSegment,
@@ -19,17 +21,22 @@ import type {
   MasteryEntry,
   OcrRegion,
   Page,
+  Passage,
   PortfolioItem,
   PortfolioItemCreate,
   PortfolioSettings,
   PortfolioSettingsUpdate,
   PublicProfile,
+  Question,
+  QuestionSummary,
   RegisterRequest,
   ReviewItem,
+  Rubric,
   SegmentReviewRequest,
   SegmentReviewResponse,
   SegmentationStatus,
   SourceDocument,
+  SourceSummary,
   Topic,
   TokenResponse,
   UserProfile,
@@ -258,6 +265,113 @@ export function listGraphVersions(topicId: string, signal?: AbortSignal): Promis
     `${V1}/topics/${encodeURIComponent(topicId)}/graphs`,
     { signal },
   );
+}
+
+/** `GET /v1/topics/{id}` — one topic the caller may read. */
+export function getTopic(topicId: string, signal?: AbortSignal): Promise<Topic> {
+  return request<Topic>(`${V1}/topics/${encodeURIComponent(topicId)}`, { signal });
+}
+
+/** `GET /v1/topics/{id}/sources` — catalogue with recorded provenance. */
+export function listTopicSources(
+  topicId: string,
+  signal?: AbortSignal,
+): Promise<SourceSummary[]> {
+  return request<SourceSummary[]>(
+    `${V1}/topics/${encodeURIComponent(topicId)}/sources`,
+    { signal },
+  );
+}
+
+/** `GET /v1/topics/{id}/passages` — paginated evidence passages. */
+export function listTopicPassages(
+  topicId: string,
+  params: { limit?: number; offset?: number } = {},
+  signal?: AbortSignal,
+): Promise<Page<Passage>> {
+  return request<Page<Passage>>(
+    `${V1}/topics/${encodeURIComponent(topicId)}/passages`,
+    {
+      query: { limit: params.limit ?? 20, offset: params.offset ?? 0 },
+      signal,
+    },
+  );
+}
+
+/* ----------------------- questions & rubrics --------------------- */
+
+/** `GET /v1/questions` — the catalogue the caller may browse (no answer key). */
+export function listQuestions(
+  params: { topic_id?: string; limit?: number; offset?: number } = {},
+  signal?: AbortSignal,
+): Promise<Page<QuestionSummary>> {
+  return request<Page<QuestionSummary>>(`${V1}/questions`, {
+    query: {
+      topic_id: params.topic_id,
+      limit: params.limit ?? 20,
+      offset: params.offset ?? 0,
+    },
+    signal,
+  });
+}
+
+/** `GET /v1/questions/{id}` — grading material only for topic authors. */
+export function getQuestion(questionId: string, signal?: AbortSignal): Promise<Question> {
+  return request<Question>(`${V1}/questions/${encodeURIComponent(questionId)}`, { signal });
+}
+
+/** `GET /v1/questions/{id}/rubrics` — newest version first. */
+export function listRubrics(questionId: string, signal?: AbortSignal): Promise<Rubric[]> {
+  return request<Rubric[]>(
+    `${V1}/questions/${encodeURIComponent(questionId)}/rubrics`,
+    { signal },
+  );
+}
+
+/* --------------------------- attempts ---------------------------- */
+
+/** `POST /v1/assessments` — start an attempt (201). */
+export function createAttempt(
+  payload: { question_id: string; org_id?: string; idempotency_key?: string },
+  signal?: AbortSignal,
+): Promise<Attempt> {
+  return request<Attempt>(`${V1}/assessments`, {
+    method: "POST",
+    body: payload,
+    signal,
+  });
+}
+
+/** `POST /v1/assessments/{id}/submit` — deterministic grading. */
+export function submitAttempt(
+  attemptId: string,
+  responseText: string,
+  signal?: AbortSignal,
+): Promise<Attempt> {
+  return request<Attempt>(
+    `${V1}/assessments/${encodeURIComponent(attemptId)}/submit`,
+    { method: "POST", body: { response_text: responseText }, signal },
+  );
+}
+
+/** `GET /v1/assessments/{id}` — the caller's own attempt, with results. */
+export function getAttempt(attemptId: string, signal?: AbortSignal): Promise<Attempt> {
+  return request<Attempt>(`${V1}/assessments/${encodeURIComponent(attemptId)}`, { signal });
+}
+
+/** `GET /v1/assessments` — the caller's own attempt history. */
+export function listAttempts(
+  params: { question_id?: string; limit?: number; offset?: number } = {},
+  signal?: AbortSignal,
+): Promise<Page<AttemptSummary>> {
+  return request<Page<AttemptSummary>>(`${V1}/assessments`, {
+    query: {
+      question_id: params.question_id,
+      limit: params.limit ?? 20,
+      offset: params.offset ?? 0,
+    },
+    signal,
+  });
 }
 
 /* -------------------------- learning ----------------------------- */

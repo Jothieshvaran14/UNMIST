@@ -53,18 +53,30 @@ def _check_numeric(response: str, check: dict) -> CheckResult:
     tolerance = float(check.get("tolerance", 1e-6))
     if expected is None:
         return CheckResult(False, "Numeric check missing 'expected'", requires_review=True)
-    numbers = [
-        float(value)
-        for value in re.findall(r"-?\d+(?:\.\d+)?", response)
-    ]
-    if not numbers:
+    matches = list(re.finditer(r"-?\d+(?:\.\d+)?", response))
+    if not matches:
         return CheckResult(False, "No numeric value found in the response", confidence=0.6)
-    closest = min(numbers, key=lambda value: abs(value - float(expected)))
+    closest_match = min(
+        matches, key=lambda match: abs(float(match.group(0)) - float(expected))
+    )
+    closest = float(closest_match.group(0))
     passed = math.isclose(closest, float(expected), rel_tol=tolerance, abs_tol=tolerance)
+    # Cite the token as written in the response ("4", not "4.0"): an evidence
+    # span must point at text that actually occurs, otherwise the reviewer
+    # cannot verify the claim.
+    evidence = (
+        {
+            "start": closest_match.start(),
+            "end": closest_match.end(),
+            "text": closest_match.group(0),
+        }
+        if passed
+        else {}
+    )
     return CheckResult(
         passed=passed,
         detail=f"Closest value {closest} vs expected {expected}",
-        evidence=_find_span(response, str(closest)) if passed else {},
+        evidence=evidence,
         confidence=0.9,
     )
 

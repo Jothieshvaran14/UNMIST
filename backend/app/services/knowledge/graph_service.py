@@ -131,6 +131,15 @@ def _viewer_visibility(topic_alias, viewer_id: str):
     )
 
 
+def visible_topic_ids(viewer_id: str):
+    """Subquery of the topic ids ``viewer_id`` may read.
+
+    Shares :func:`_viewer_visibility` with the single-topic guard so a listing
+    query and the per-object rule cannot drift apart.
+    """
+    return select(Topic.id).where(_viewer_visibility(Topic, viewer_id))
+
+
 def list_topics(
     session: Session,
     *,

@@ -138,3 +138,38 @@ The workflow to complete:
 | 3 | Vitest + Testing Library setup; regression tests for auth, error/empty states, question/rubric rendering, assessment submission, and Phase C document flows; run in CI |
 | 4 | Secret detection + SAST in CI, frontend tests gating, documented rationale for informational checks |
 | 5 | README / feature-status / checklist updates, final verification, release commit |
+
+## Status after Batch 2
+
+Batch 2 closed the "zero UI" gap for the selected workflow. Delivered and
+verified at the HTTP/API level and in a live browser run:
+
+- `GET /questions` (topic-scoped catalogue, never carries the answer key) and
+  `GET /assessments` (the caller's own attempt history).
+- `GET /questions/{id}` now withholds `reference_answer` and `checks` from
+  learners (`reference_visible=false`); `GET /questions/{id}/rubrics` withholds
+  `check` and `acceptable_alternatives` (`checks_visible=false`). Authors
+  (superuser, personal-topic creator, or org role ≥ `faculty`) still see them.
+- `GET /topics/{id}/sources` and `GET /topics/{id}/passages` expose only
+  recorded ingestion provenance and stored text.
+- `POST /topics` accepts an optional `org_id`; creating an organization topic
+  requires role ≥ `faculty` (or superuser) and a real organization.
+- SPA routes `/questions`, `/questions/:id`, and `/knowledge/:id` complete the
+  journey: catalogue → prompt/provenance → rubric → attempt → deterministic
+  grading → criterion results and persisted history.
+
+Two genuine defects were found and fixed during the live run:
+
+1. **Numeric evidence spans cited text that did not occur.** The checker
+   searched for `str(float)` (`"4.0"`) instead of the matched token (`"4"`), so
+   a passing numeric check produced an empty span. It now cites the actual
+   match offsets and text.
+2. **Multi-element checks broke the `evidence_spans` contract.** `contains_all`,
+   `contains_any` and `prose_evidence` returned a mapping of item → span, which
+   was persisted as a single malformed span (`text` missing). Grading now
+   normalises checker evidence into the documented list of spans.
+
+Still open, and deliberately not claimed: question/rubric authoring UI, human
+resolution of `review_status="review"`, grading-accuracy evaluation against a
+labelled set, graph node/edge rendering, and PostgreSQL validation.
+

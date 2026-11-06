@@ -21,6 +21,24 @@ class QuestionCreateRequest(BaseModel):
     checks: list[dict] = Field(default_factory=list)
 
 
+class QuestionSummaryResponse(BaseModel):
+    """Catalogue entry: never carries the answer key.
+
+    ``reference_answer`` and ``checks`` are deliberately absent — a listing is
+    readable by learners, so it must not disclose grading material.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    topic_id: str
+    objective_id: Optional[str]
+    version: int
+    prompt: str
+    question_type: str
+    created_at: datetime
+
+
 class QuestionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -30,8 +48,12 @@ class QuestionResponse(BaseModel):
     version: int
     prompt: str
     question_type: str
+    # ``reference_answer`` and ``checks`` are only populated for topic authors;
+    # ``reference_visible`` tells the client which case it received so the UI
+    # can say "grading key hidden" instead of implying the question has none.
     reference_answer: Optional[str]
     checks: list[dict]
+    reference_visible: bool
     created_at: datetime
 
 
@@ -56,6 +78,9 @@ class RubricResponse(BaseModel):
     question_id: str
     version: int
     criteria: list[dict]
+    # False when the caller may read the rubric but not the grading material:
+    # each criterion's ``check`` and ``acceptable_alternatives`` are then empty.
+    checks_visible: bool = True
     created_at: datetime
 
 
@@ -93,6 +118,22 @@ class AttemptResponse(BaseModel):
     evaluator_version: str
     submitted_at: Optional[datetime]
     criterion_results: list[CriterionResultResponse] = Field(default_factory=list)
+
+
+class AttemptSummaryResponse(BaseModel):
+    """One attempt in the learner's own history (no criterion rows)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    question_id: str
+    status: str
+    score: float
+    max_score: float
+    rubric_version: Optional[int]
+    evaluator_version: str
+    submitted_at: Optional[datetime]
+    created_at: datetime
 
 
 class MasteryResponse(BaseModel):

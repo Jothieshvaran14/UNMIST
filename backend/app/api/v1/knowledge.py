@@ -8,23 +8,28 @@ limits.
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, status
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ...db import get_db
-from ...errors import NotFoundError
+from ...errors import AuthorizationError, NotFoundError
 from ...models import Topic, User
+from ...models.knowledge import Source, SourceDocument, SourcePassage
 from ...schemas.common import Page
 from ...schemas.knowledge import (
     GraphBuildResponse,
     GraphBuildStatusResponse,
     GraphVersionResponse,
+    PassageResponse,
     RollbackRequest,
     SourceIngestRequest,
     SourceIngestResponse,
+    SourceSummaryResponse,
     TopicCreateRequest,
     TopicResponse,
 )
-from ...security.dependencies import get_current_user
+from ...security.dependencies import get_current_user, get_membership
+from ...security.rbac import role_at_least
 from ...services import jobs as job_service
 from ...services.audit import record_audit
 from ...services.knowledge import graph_service, ingestion
@@ -49,9 +54,28 @@ def create_topic(
     actor: User = Depends(get_current_user),
     session: Session = Depends(get_db),
 ):
-    # Personal topics (org_id=None) are private to the creator. Organization
-    # topics require membership; we default to personal unless org_id is provided.
-    org_id = None
+    """Create a personal or organization topic.
+
+    A personal topic (``org_id`` omitted) is private to its creator. An
+    organization topic is shared with that organization's members, so creating
+    one requires an authoring role (``faculty`` or above) there — a learner
+    cannot publish a topic into their organization.
+    """
+    org_id = payload.org_id
+    if org_id is not None and not getattr(actor, "is_superuser", False):
+        membership = get_membership(session, actor.id, org_id)
+        if membership is None:
+            raise AuthorizationError("You are not a member of this organization")
+        if not role_at_least(membership.role, "faculty"):
+            raise AuthorizationError(
+                "Creating an organization topic requires the 'faculty' role or higher"
+            )
+    elif org_id is not None:
+        from ...models.org import Org
+
+        if session.get(Org, org_id) is None:
+            raise NotFoundError("Organization not found")
+
     topic = graph_service.create_topic(
         session,
         actor_id=actor.id,
@@ -97,6 +121,108 @@ def get_topic(
     topic = graph_service.get_topic(session, topic_id)
     _authorize_topic(session, topic, actor)
     return topic
+
+
+@router.get("/{topic_id}/sources", response_model=list[SourceSummaryResponse])
+def list_topic_sources(
+    topic_id: str,
+    actor: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+):
+    """The source catalogue for a topic, with recorded provenance.
+
+    Ingestion was previously write-only: a user could add a source and then
+    never see it again. This returns exactly the provenance captured at
+    ingestion time (licence status, publisher, origin, verification state,
+    retrieval time) plus how many documents and passages each source
+    contributed. Nothing is inferred or enriched.
+    """
+    topic = graph_service.get_topic(session, topic_id)
+    _authorize_topic(session, topic, actor)
+    rows = session.execute(
+        select(
+            Source,
+            func.count(func.distinct(SourceDocument.id)),
+            func.count(SourcePassage.id),
+        )
+        .join(SourceDocument, SourceDocument.source_id == Source.id)
+        .outerjoin(SourcePassage, SourcePassage.document_id == SourceDocument.id)
+        .where(SourceDocument.topic_id == topic.id)
+        .group_by(Source.id)
+        .order_by(Source.created_at.asc(), Source.id.asc())
+    ).all()
+    return [
+        SourceSummaryResponse(
+            id=source.id,
+            source_type=source.source_type,
+            canonical_url=source.canonical_url,
+            publisher=source.publisher,
+            title=source.title,
+            license_status=source.license_status,
+            license_detail=source.license_detail,
+            verification_status=source.verification_status,
+            retrieved_at=source.retrieved_at,
+            document_count=int(document_count),
+            passage_count=int(passage_count),
+        )
+        for source, document_count, passage_count in rows
+    ]
+
+
+@router.get("/{topic_id}/passages", response_model=Page[PassageResponse])
+def list_topic_passages(
+    topic_id: str,
+    limit: int = 20,
+    offset: int = 0,
+    actor: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+):
+    """Paginated evidence passages ingested for a topic.
+
+    Each row carries its locator (where in the document it came from) and the
+    provenance of the document and source behind it, so a reader can tell
+    observed source text apart from anything the system later inferred.
+    """
+    from ...api.deps import pagination
+
+    page = pagination(limit=limit, offset=offset)
+    topic = graph_service.get_topic(session, topic_id)
+    _authorize_topic(session, topic, actor)
+
+    base = (
+        session.query(SourcePassage, SourceDocument, Source)
+        .join(SourceDocument, SourcePassage.document_id == SourceDocument.id)
+        .join(Source, SourceDocument.source_id == Source.id)
+        .filter(SourceDocument.topic_id == topic.id)
+    )
+    total = int(base.count())
+    rows = (
+        base.order_by(
+            SourceDocument.created_at.asc(),
+            SourceDocument.id.asc(),
+            SourcePassage.locator.asc(),
+            SourcePassage.id.asc(),
+        )
+        .offset(page.offset)
+        .limit(page.limit)
+        .all()
+    )
+    items = [
+        PassageResponse(
+            id=passage.id,
+            document_id=document.id,
+            locator=passage.locator,
+            text=passage.text,
+            document_title=document.title,
+            source_id=source.id,
+            source_title=source.title,
+            publisher=source.publisher,
+            canonical_url=source.canonical_url,
+            license_status=source.license_status,
+        )
+        for passage, document, source in rows
+    ]
+    return Page.create(items, total, page.limit, page.offset)
 
 
 @router.post(
