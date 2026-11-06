@@ -47,10 +47,10 @@ import type { DocumentProcessingStatus } from "@/types/api";
 /* Stage derivation                                                    */
 /* ------------------------------------------------------------------ */
 
-type StageKind = "done" | "active" | "error" | "review" | "pending" | "unavailable";
-type StageKey = "upload" | "preprocess" | "ocr" | "segmentation" | "review";
+export type StageKind = "done" | "active" | "error" | "review" | "pending" | "unavailable";
+export type StageKey = "upload" | "preprocess" | "ocr" | "segmentation" | "review";
 
-interface Stage {
+export interface Stage {
   key: StageKey;
   title: string;
   description: string;
@@ -68,14 +68,14 @@ const OCR_ACTIVE = new Set(["ocr_processing"]);
  * `ocr_*` category means preparation succeeded and recognition is what broke).
  * Shared by the stage timeline and the failure notice so they never disagree.
  */
-function ocrStageFailed(
+export function ocrStageFailed(
   state: string | null,
   processing: DocumentProcessingStatus | null,
 ): boolean {
   return state === "failed" && (processing?.error_category ?? "").startsWith("ocr_");
 }
 
-function buildStages(
+export function buildStages(
   state: string | null,
   processing: DocumentProcessingStatus | null,
   segmentationStatus: string | null,

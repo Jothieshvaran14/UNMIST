@@ -11,6 +11,21 @@ Tests run against **SQLite** (in-memory-per-file) with foreign keys enforced,
 so they need no external services. The suite sets its own test environment in
 `conftest.py`; you do not need a `.env` file to run tests.
 
+### Frontend tests
+
+```powershell
+cd frontend
+npm ci
+npm run test        # vitest run
+```
+
+The frontend suite runs in jsdom with Vitest and Testing Library. Each test
+mocks `@/services/api`, so it verifies component behaviour and state handling,
+not server behaviour. Server behaviour is covered by the backend suite and the
+live browser runs recorded in
+[`product/feature-status.md`](product/feature-status.md). The suite is a gating
+step in the CI `frontend` job.
+
 ### Opt-in real-model OCR smoke test
 
 Ordinary runs skip the real-model test and never download anything. To exercise
@@ -37,9 +52,12 @@ test suite; real-model scoring is refused unless `--dataset-license` is given.
 
 ## Current state
 
-Last verified full run: **281 passed, 1 skipped** (the opt-in real-model OCR
-smoke test) on Python 3.10 / SQLite — reproduced both locally and in a Linux
-container emulating the CI steps.
+Last verified full run: **294 passed, 1 skipped** (the opt-in real-model OCR
+smoke test) on Python 3.10 / SQLite — reproduced locally and in CI.
+
+The frontend suite is **17 tests in 6 files** (Vitest + Testing Library, jsdom)
+and passes in about 10 seconds locally. It is component-level only; see
+[What is not covered](#what-is-not-covered-honest-gaps).
 
 Test categories, reported separately:
 
@@ -206,10 +224,15 @@ constraint inspection above, and the full suite against it.
   and the backend job reports `pip-audit` informationally — see
   [Continuous integration](#continuous-integration). There is no SAST, no
   secret scanning, and no fuzzing in CI.
-- **No frontend tests** — the React SPA in `frontend/` has no unit or
-  end-to-end suite; it is type-checked (`npm run typecheck`), built
-  (`npm run build`), and dependency-audited in CI, and its error paths were
-  verified by manual end-to-end runs against a live backend.
+- **Frontend tests are component-level only.** 17 Vitest + Testing Library
+  tests cover protected-route redirect, question catalogue list/empty/error +
+  retry, learner answer-key redaction, attempt creation → submission →
+  persisted results, the no-rubric guard, the document stage timeline, deletion
+  honesty (202 vs. 404), and segment confirm/correct. They mock
+  `@/services/api`, so they do **not** exercise the real network, token refresh,
+  or backend authorization. There is no browser end-to-end suite in CI; those
+  flows were verified by the manual live runs recorded in
+  [`product/feature-status.md`](product/feature-status.md).
 - **Sandbox escape testing.** The sandbox is a baseline subprocess; its
   resistance to a determined escape has not been adversarially tested. See
   [`security.md`](security.md).
@@ -252,14 +275,15 @@ jobs:
    real `pypdfium2` rasterization coverage.
 6. **pip-audit** — informational only (`continue-on-error: true`).
 
-**`frontend` (Node 20)**
+**`frontend` (Node 24)**
 
 1. `npm ci`.
 2. `npm run typecheck` — TypeScript, gating.
-3. `npm run build` — production build, gating.
-4. `npm audit --omit=dev --audit-level=high` — **gating** production dependency
+3. `npm run test` — Vitest component/unit tests, gating.
+4. `npm run build` — production build, gating.
+5. `npm audit --omit=dev --audit-level=high` — **gating** production dependency
    audit.
-5. `npm audit` (full, including dev tooling) — informational only.
+6. `npm audit` (full, including dev tooling) — informational only.
 
 CI includes **dependency-vulnerability scanning** as described above; it does
 **not** include SAST, secret scanning, or fuzzing.

@@ -273,9 +273,11 @@ responses, and success is only ever claimed on evidence from the server.
 
 **Stated limits:** recognition here was exercised with the sanctioned `fake`
 test double (refused in production), because TrOCR weights are unobtainable in
-this environment — see `README.md` known limitations. There is no frontend test
-suite; these paths are covered by type-checking, production build, backend tests
-for the API contract, and the manual end-to-end runs above.
+this environment — see `README.md` known limitations. Frontend component tests
+now pin the stage timeline and deletion honesty
+(`DocumentDetailPage.test.tsx`, `DocumentDetailPage.delete.test.tsx`); the real
+API contract is covered by the backend tests and the manual end-to-end runs
+above.
 
 ## 6. Assessment & grading (RubricLens)
 
@@ -329,7 +331,7 @@ for the API contract, and the manual end-to-end runs above.
 | Audit events with redaction | ✅ | `services/audit.py` |
 | Alembic migrations (5 chained revisions, single head, 33 tables) | ✅ | verified vs SQLite via `scripts/verify_migration.py`; upgrade → downgrade → re-upgrade all clean |
 | CI: lint (flake8), import order (isort), types (mypy), migration verify, tests, `pip-audit` (informational) | ✅ | `.github/workflows/ci.yml`, job `checks` |
-| CI: frontend typecheck, production build, `npm audit` prod gate + full audit (informational) | ✅ | `.github/workflows/ci.yml`, job `frontend` |
+| CI: frontend typecheck, unit/component tests (Vitest), production build, `npm audit` prod gate + full audit (informational) | ✅ | `.github/workflows/ci.yml`, job `frontend`; 17 tests in 6 files |
 | PostgreSQL support | ⚠️ untested here | ORM is dialect-agnostic; only SQLite exercised in this environment |
 
 ---
@@ -370,8 +372,14 @@ for the API contract, and the manual end-to-end runs above.
   PDF renderer. Install the optional `pdf` extra (`pypdfium2`, BSD-3-Clause /
   Apache-2.0) to enable it. Without it, PDFs that require rasterization fail with
   a clear, permanent `pdf_renderer_unavailable` error rather than a wrong result.
-- **Frontend.** A React SPA now covers the primary screens (see `frontend/`),
-  but it has **no test suite** — it is type-checked and built only.
+- **Frontend test coverage is component-level.** The React SPA has 17
+  Vitest + Testing Library tests in 6 files, covering route protection,
+  catalogue empty/error/retry, learner answer-key redaction, attempt submission
+  and persisted results, document stage attribution, deletion honesty, and
+  segment review. They mock `@/services/api`; there is no browser end-to-end
+  suite in CI, so token refresh, real network failure modes, and cross-tenant
+  behaviour remain covered by backend tests and manual live runs rather than
+  the frontend suite.
 - **CI security scanning (SAST).** CI runs lint/type/test/migration checks plus
   dependency-vulnerability scanning (a gating `npm audit --omit=dev
   --audit-level=high`, an informational full `npm audit`, and an informational

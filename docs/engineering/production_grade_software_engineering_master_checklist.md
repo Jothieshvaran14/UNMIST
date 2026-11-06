@@ -1159,15 +1159,15 @@ are the generic target, not a claim about this repository.
 -   [x] **§3 Automated CI on every push/PR** — `.github/workflows/ci.yml`:
     `checks` (lint, isort, mypy, migrations + `scripts/verify_migration.py`,
     full pytest, informational `pip-audit`) and `frontend` (typecheck,
-    production build, **gating** `npm audit --omit=dev --audit-level=high`,
-    informational full audit). Verified green on GitHub Actions run
-    `40266724672` (both jobs, every step).
+    Vitest component tests, production build, **gating**
+    `npm audit --omit=dev --audit-level=high`, informational full audit).
+    Verified green on GitHub Actions run `40266724672` (both jobs, every step).
 -   [x] **§3 Database migration validation** — `alembic upgrade head` then
     `scripts/verify_migration.py` (33 tables: migration schema == ORM
     metadata), in CI and locally; upgrade → downgrade → re-upgrade clean.
--   [x] **§16 Unit and integration tests** — 281 passed, 1 skipped on
-    Python 3.10 / SQLite, reproduced locally and in a Linux container
-    emulating CI.
+-   [x] **§16 Unit and integration tests** — 294 passed, 1 skipped on
+    Python 3.10 / SQLite, reproduced locally and in CI; plus 17 Vitest +
+    Testing Library frontend component tests in 6 files (mocked API client).
 -   [x] **§16 Authorization and tenant-isolation tests** —
     `test_cross_tenant_authorization.py` plus owner-scoping assertions
     across the document, topic, question and portfolio suites.

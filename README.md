@@ -412,15 +412,19 @@ requests:
   `scripts/verify_migration.py`, the full pytest suite (installs the documented
   `pdf` extra so real PDF rasterization stays covered), and an informational
   `pip-audit`.
-- **`frontend` (Node 20)** — `npm ci`, `npm run typecheck`, `npm run build`, a
+- **`frontend` (Node 24)** — `npm ci`, `npm run typecheck`, `npm run test`, `npm run build`, a
   **gating** `npm audit --omit=dev --audit-level=high`, and an informational
   full `npm audit`.
 
 **Known testing gaps:**
 
-- **No frontend tests.** The SPA is type-checked and built in CI, but has no
-  unit or end-to-end test suite; frontend error handling is verified by
-  type-checking, production build, and manual end-to-end runs only.
+- **Frontend tests are component-level only.** 17 Vitest + Testing Library
+  tests cover route protection, catalogue empty/error/retry, answer-key
+  redaction, attempt submission and persisted results, document stage
+  attribution, deletion honesty, and segment review. They mock the API client;
+  there is no browser end-to-end suite in CI, so real auth refresh, network
+  failure modes, and cross-tenant behaviour remain covered by backend tests and
+  manual live runs only.
 - **No SAST or fuzz testing** in CI — dependency audits are the only
   security-oriented CI gate.
 - **PostgreSQL is untested** in this environment — only SQLite has been run.
@@ -500,7 +504,9 @@ These are real and deliberately visible:
 10. **Segmentation accuracy on real documents is unestablished** — heuristic
     rules, no labeled benchmark.
 11. **PostgreSQL unvalidated**; **backup/restore not implemented**.
-12. **No frontend test suite.**
+12. **Frontend tests are component-level only** — 17 Vitest tests cover the main
+    UI state paths with a mocked API client; there is no browser end-to-end
+    suite in CI.
 13. **Live recognition in this environment was exercised with the sanctioned
     `fake` test double** (refused in production). The UI shows each region's
     real provider/model label — e.g. `fake/fake://fixture` — so a test double is

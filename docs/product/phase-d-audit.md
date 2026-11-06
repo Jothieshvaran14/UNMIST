@@ -16,7 +16,7 @@ deliberately not possible in this environment.
 - CI: `.github/workflows/ci.yml` (only workflow in the repository).
 - Live state: the development SQLite database.
 
-## Gap matrix
+## Gap matrix (baseline at audit time)
 
 ### Knowledge topics, source catalogue, and source evidence
 
@@ -91,8 +91,8 @@ deliberately not possible in this environment.
 | Capability | Status | Evidence |
 | --- | --- | --- |
 | Backend lint / isort / mypy / migrations / tests | ✅ verified working | CI job `checks`, green on run `40268414340` |
-| Frontend typecheck / production build / prod dependency audit | ✅ verified working | CI job `frontend`, same run |
-| Frontend test suite | ❌ missing | No test runner, no test file, no `test` script anywhere in `frontend/` |
+| Frontend typecheck / component tests / production build / prod dependency audit | ✅ verified working | CI job `frontend`; Vitest suite of 17 tests in 6 files runs as a gating step |
+| Frontend test suite | ✅ verified working (component-level) | Vitest 2.1.9 + Testing Library (jsdom); `npm run test`; API client mocked, so this does not prove server behaviour |
 | SAST | ❌ missing | No analyser in CI |
 | Secret detection | ❌ missing | No scanner in CI |
 | Backend dependency audit | ⚠️ informational | `pip-audit` runs with `continue-on-error` (no hash pinning) |
@@ -172,4 +172,33 @@ Two genuine defects were found and fixed during the live run:
 Still open, and deliberately not claimed: question/rubric authoring UI, human
 resolution of `review_status="review"`, grading-accuracy evaluation against a
 labelled set, graph node/edge rendering, and PostgreSQL validation.
+
+## Status after Batch 3
+
+Batch 3 added a frontend regression suite and made it gating in CI.
+
+- **Toolchain:** `vitest@2.1.9` (the Vite 5–compatible major) with
+  `@testing-library/react`, `jest-dom`, `user-event`, and `jsdom`. Config lives
+  in `frontend/vitest.config.ts`; shared cleanup in `frontend/src/test/setup.ts`.
+- **17 tests in 6 files**, all passing locally; the same command gates the CI
+  `frontend` job:
+  - protected-route redirect (`App.test.tsx`);
+  - catalogue list, empty state, and error + retry
+    (`QuestionCataloguePage.test.tsx`);
+  - learner answer-key/rubric redaction, attempt → submit → persisted criterion
+    results and evidence spans, and the no-rubric guard
+    (`QuestionDetailPage.test.tsx`);
+  - stage attribution and separate OCR/segmentation/review axes
+    (`DocumentDetailPage.test.tsx`);
+  - deletion honesty: a 202 never claims completion, and navigation happens only
+    after reads return 404 (`DocumentDetailPage.delete.test.tsx`);
+  - segment confirm/correct mutations show only server-confirmed revisions
+    (`SegmentWorkspacePage.test.tsx`).
+- **Honest scope:** every test mocks `@/services/api`. The suite proves UI
+  state handling and request payloads, not server authorization, real network
+  behaviour, or grading correctness. Those remain covered by the backend suite
+  and the documented live browser run.
+- **No production impact:** the production `npm audit --omit=dev
+  --audit-level=high` gate still passes; the only findings remain the two
+  pre-existing moderate `react-router` advisories.
 

@@ -93,6 +93,12 @@ jobs:
       - name: Type check (tsc)
         run: npm run typecheck
 
+      # Component/unit tests (vitest + jsdom). These mock `@/services/api`, so a
+      # green run proves UI behaviour, not server behaviour — the backend job
+      # and the documented live browser run cover the server side.
+      - name: Run frontend tests (vitest)
+        run: npm run test
+
       - name: Production build
         run: npm run build
 
