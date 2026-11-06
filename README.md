@@ -61,7 +61,7 @@ several items there are load-bearing, not decoration.
 | LLM integration | ❌ not configured | `LLM_PROVIDER=none` default; boundary fails loud by design |
 | Document deletion | ✅ working | `DELETE /documents/{id}` → purge job → tombstone + audit; UI confirm modal reports success only on 404 |
 | Document OCR trigger (UI) | ✅ working | `POST /documents/{id}/ocr` wired to the detail page; eligibility/conflict/pending states mirror the API |
-| CI security scanning | ⚠️ partial | Dependency audits run in CI (`npm audit` prod gate, informational `pip-audit`); **no SAST** |
+| CI security scanning | ✅ working | Full-history secret scan (gitleaks), SAST (bandit medium+ gate), dependency audits (`npm audit` prod gate, informational `pip-audit`) |
 
 Per-feature detail with test evidence: [`docs/product/feature-status.md`](docs/product/feature-status.md).
 
@@ -345,6 +345,7 @@ than run insecurely. Highlights:
 | `DATABASE_URL` | `sqlite:///./data/unmist.db` | PostgreSQL for production |
 | `STORAGE_LOCAL_DIR` | `./data/storage` | Private object store |
 | `OCR_PROVIDER` | `none` | `fake` is a test double and is **refused in production** |
+| `OCR_MODEL_ID` / `OCR_MODEL_REVISION` | `microsoft/trocr-base-handwritten` / pinned commit | The default checkpoint is pinned to an immutable SHA; a custom model ID must supply its own revision |
 | `LLM_PROVIDER` | `none` | Fail-loud boundary; no LLM is called unless configured |
 | `RETRIEVAL_ALLOWED_HOSTS` | *(empty)* | **Empty disables all outbound retrieval** (SSRF-safe default) |
 | `UPLOAD_MAX_BYTES` | 20 MB | Enforced before bytes are accepted |
@@ -399,19 +400,22 @@ $env:PYTHONPATH="backend"
 python -m pytest backend/tests -q
 ```
 
-Last verified run on Python 3.10 / SQLite: **281 passed, 1 skipped** (~115s),
+Last verified run on Python 3.10 / SQLite: **296 passed, 1 skipped** (~131s),
 and the same result on Linux + Python 3.10 inside a container that emulates the
 CI steps end to end. The single skip is `test_documents_ocr_smoke.py`, an
 opt-in real-model test gated behind `UNMIST_OCR_SMOKE=1` and
 `OCR_REAL_MODEL_SMOKE_ENABLED=1` — ordinary CI never loads a model.
 
-CI (`.github/workflows/ci.yml`) runs two jobs on pushes to `main` and on pull
+CI (`.github/workflows/ci.yml`) runs three jobs on pushes to `main` and on pull
 requests:
 
 - **`checks` (Python 3.10)** — flake8, isort, mypy, `alembic upgrade head` +
   `scripts/verify_migration.py`, the full pytest suite (installs the documented
-  `pdf` extra so real PDF rasterization stays covered), and an informational
-  `pip-audit`.
+  `pdf` extra so real PDF rasterization stays covered), a gating bandit SAST run
+  at medium severity and above, an informational all-severity bandit run, and an
+  informational `pip-audit`.
+- **`security`** — a gitleaks scan of the full git history (a secret removed
+  from the current tree is still a leak if it remains in history).
 - **`frontend` (Node 24)** — `npm ci`, `npm run typecheck`, `npm run test`, `npm run build`, a
   **gating** `npm audit --omit=dev --audit-level=high`, and an informational
   full `npm audit`.
@@ -425,8 +429,8 @@ requests:
   there is no browser end-to-end suite in CI, so real auth refresh, network
   failure modes, and cross-tenant behaviour remain covered by backend tests and
   manual live runs only.
-- **No SAST or fuzz testing** in CI — dependency audits are the only
-  security-oriented CI gate.
+- **No fuzz testing** in CI. SAST (bandit medium+ gate) and a full-history
+  secret scan (gitleaks) now run, alongside the dependency audits.
 - **PostgreSQL is untested** in this environment — only SQLite has been run.
 - **No real-document segmentation accuracy measurement** — no labeled benchmark
   exists.
@@ -474,11 +478,13 @@ See [`docs/security.md`](docs/security.md) for the threat model and full detail.
   return-to URLs from query parameters, so neither is reachable through current
   code paths — but the fix requires a major upgrade to react-router 7 and has
   **not** been applied or validated.
-- **Dependency scanning runs in CI; SAST does not.** The frontend job gates on
+- **SAST and secret scanning run in CI.** Bandit gates on medium/high findings
+  (the all-severity run is informational and prints the reviewed low-severity
+  findings); gitleaks scans the full git history. The frontend job gates on
   `npm audit --omit=dev --audit-level=high` and reports a full `npm audit`
   informationally; the backend job reports `pip-audit` informationally (it
   cannot gate on pinned, hash-verified requirements without false positives).
-  There is no SAST, no secret scanning, and no fuzzing in CI.
+  There is no fuzzing in CI.
 
 ---
 

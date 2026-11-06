@@ -52,7 +52,7 @@ test suite; real-model scoring is refused unless `--dataset-license` is given.
 
 ## Current state
 
-Last verified full run: **294 passed, 1 skipped** (the opt-in real-model OCR
+Last verified full run: **296 passed, 1 skipped** (the opt-in real-model OCR
 smoke test) on Python 3.10 / SQLite — reproduced locally and in CI.
 
 The frontend suite is **17 tests in 6 files** (Vitest + Testing Library, jsdom)
@@ -219,11 +219,12 @@ constraint inspection above, and the full suite against it.
   been run through the segmenter.
 - **PostgreSQL is unvalidated** for the segmentation tables specifically (as for
   every other table here); the migration and schema checks are SQLite-only.
-- **Dependency audits run in CI; SAST does not.** The frontend job gates on
-  `npm audit --omit=dev --audit-level=high` (plus an informational full audit)
-  and the backend job reports `pip-audit` informationally — see
-  [Continuous integration](#continuous-integration). There is no SAST, no
-  secret scanning, and no fuzzing in CI.
+- **Dependency audits, SAST, and secret scanning run in CI.** The frontend job
+  gates on `npm audit --omit=dev --audit-level=high` (plus an informational full
+  audit); the backend job gates on bandit at medium severity and above, reports
+  an all-severity bandit run informationally, and reports `pip-audit`
+  informationally — see [Continuous integration](#continuous-integration).
+  Gitleaks scans the full git history. There is no fuzzing in CI.
 - **Frontend tests are component-level only.** 17 Vitest + Testing Library
   tests cover protected-route redirect, question catalogue list/empty/error +
   retry, learner answer-key redaction, attempt creation → submission →
@@ -260,8 +261,8 @@ constraint inspection above, and the full suite against it.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on pushes to `main` and on pull requests, as two
-jobs:
+`.github/workflows/ci.yml` runs on pushes to `main` and on pull requests, as
+three jobs:
 
 **`checks` (Python 3.10)**
 
@@ -273,7 +274,17 @@ jobs:
 5. **pytest** — the full test suite, against SQLite (no external services). CI
    installs the documented `pdf` extra so the preprocessing tests keep their
    real `pypdfium2` rasterization coverage.
-6. **pip-audit** — informational only (`continue-on-error: true`).
+6. **bandit (medium+)** — SAST, gating.
+7. **bandit (all severities)** — informational; low-severity findings are
+   reviewed rather than suppressed.
+8. **pip-audit** — informational only (`continue-on-error: true`).
+
+**`security`**
+
+1. **gitleaks** — scans the full git history, gating. The single audited false
+   positive (a deterministic test-only `SECRET_KEY` in the pytest fixture) is
+   recorded with its rationale in `.gitleaksignore`; current code also carries
+   an inline `# gitleaks:allow` on that line.
 
 **`frontend` (Node 24)**
 
@@ -285,8 +296,9 @@ jobs:
    audit.
 6. `npm audit` (full, including dev tooling) — informational only.
 
-CI includes **dependency-vulnerability scanning** as described above; it does
-**not** include SAST, secret scanning, or fuzzing.
+CI includes **SAST**, **full-history secret scanning**, and
+**dependency-vulnerability scanning** as described above. It does **not**
+include fuzzing.
 
 ## Adding tests
 

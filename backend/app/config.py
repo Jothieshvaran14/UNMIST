@@ -38,6 +38,13 @@ _VALID_PDF_RASTERIZERS = {"pypdfium2", "none"}
 # real local handwriting model; "fake" is a deterministic test double that is
 # refused in production (see ``load_settings``).
 _VALID_OCR_PROVIDERS = {"none", "fake", "trocr"}
+
+# The default TrOCR checkpoint is pinned to an immutable commit so a moving
+# branch or tag cannot silently change the weights that execute. The SHA was
+# read from the Hugging Face model API on 2026-11-06. Deployments that override
+# OCR_MODEL_ID must also set OCR_MODEL_REVISION to a commit in that repository.
+_DEFAULT_OCR_MODEL_ID = "microsoft/trocr-base-handwritten"
+_DEFAULT_OCR_MODEL_REVISION = "eaacaf452b06415df8f10bb6fad3a4c11e609406"
 # Inference devices. "auto" resolves to CUDA when actually available, else CPU.
 _VALID_OCR_DEVICES = {"auto", "cpu", "cuda"}
 
@@ -153,6 +160,10 @@ class Settings:
     ocr_provider: str
     # Model identifier or local directory. Resolved lazily at first inference.
     ocr_model_id: str
+    # Immutable model revision (commit SHA) for the default checkpoint; empty
+    # means "use the library default", which is only appropriate for a custom
+    # model whose revision the operator has pinned separately.
+    ocr_model_revision: str
     # Inference device. "auto" picks CUDA only when actually available.
     ocr_device: str
     # Optional HF cache override; empty -> the library default cache.
@@ -266,6 +277,11 @@ def load_settings() -> Settings:
         raise ConfigurationError(
             f"OCR_DEVICE must be one of {sorted(_VALID_OCR_DEVICES)}, got {ocr_device!r}"
         )
+    ocr_model_id = (_env("OCR_MODEL_ID") or _DEFAULT_OCR_MODEL_ID).strip()
+    default_revision = (
+        _DEFAULT_OCR_MODEL_REVISION if ocr_model_id == _DEFAULT_OCR_MODEL_ID else ""
+    )
+    ocr_model_revision = (_env("OCR_MODEL_REVISION") or default_revision).strip()
     ocr_page_timeout = float(_env("OCR_PAGE_TIMEOUT_SECONDS") or "120.0")
     if ocr_page_timeout <= 0:
         raise ConfigurationError("OCR_PAGE_TIMEOUT_SECONDS must be positive")
@@ -328,7 +344,8 @@ def load_settings() -> Settings:
         preprocess_max_concurrency=_env_int("PREPROCESS_MAX_CONCURRENCY", 1, 1, 64),
         preprocess_temp_dir=(_env("PREPROCESS_TEMP_DIR") or "").strip(),
         ocr_provider=ocr_provider,
-        ocr_model_id=(_env("OCR_MODEL_ID") or "microsoft/trocr-base-handwritten").strip(),
+        ocr_model_id=ocr_model_id,
+        ocr_model_revision=ocr_model_revision,
         ocr_device=ocr_device,
         ocr_model_cache_dir=(_env("OCR_MODEL_CACHE_DIR") or "").strip(),
         ocr_local_files_only=_env_bool("OCR_LOCAL_FILES_ONLY", False),

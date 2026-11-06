@@ -224,9 +224,13 @@ Implemented in `services/learning/sandbox.py`:
   `npm audit --omit=dev --audit-level=high` and reports a full `npm audit`
   informationally; the backend job reports `pip-audit` informationally
   (`continue-on-error`) because the requirements are pinned without hashes.
+- **SAST and secret scanning are configured:** bandit gates on medium/high
+  findings (the all-severity run is informational and prints reviewed
+  low-severity findings), and gitleaks scans the full git history. The one
+  audited false positive (a deterministic test-only `SECRET_KEY`) is recorded
+  in `.gitleaksignore`.
 - **No hash-pinning** (`--require-hashes` / lockfile integrity for the Python
-  tree), **no SAST**, and **no secret scanning** are configured. Not implemented
-  here.
+  tree) is configured. Not implemented here.
 
 ## Known gaps (explicitly not implemented)
 
@@ -240,7 +244,7 @@ Implemented in `services/learning/sandbox.py`:
 | DNS rebinding not fully pinned | SSRF via rebind | Pin resolved IP per connection |
 | No encryption at rest | Data exposure on disk leak | Rely on disk/volume encryption |
 | No GDPR export/erasure | Compliance | Add subject-access/erasure endpoints |
-| No SAST / secret scanning in CI (dependency audits only) | Vulnerable or leaked code ships unnoticed | Add SAST + secret scanning; keep the `npm audit` gate |
+| No fuzzing in CI | Parser/input edge cases may be missed | Add coverage-guided fuzzing for retrieval/extraction parsers |
 
 ## Reporting
 

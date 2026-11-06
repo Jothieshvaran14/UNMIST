@@ -206,7 +206,7 @@ production-readiness gap report. Two verified cross-tenant defects were fixed.
 | TrOCR model weights in this environment | Blocked | The ~1.27 GB `model.safetensors` download is egress-blocked, so real TrOCR inference and real-region segmentation remain unverified. Run `scripts/download_trocr_model.py` on a host with HuggingFace CDN access, then the opt-in smoke test. |
 | OCR in the base install | Opt-in extra | Without `ocr` extra, `OCR_PROVIDER=trocr` fails with a permanent `ocr_unavailable` error |
 | Frontend | Implemented (React SPA) | `frontend/`: all primary screens type-check and build. 17 Vitest + Testing Library component tests cover protected routes, catalogue/empty/error states, answer-key redaction, attempt submission and persisted results, document stage attribution, deletion honesty, and segment review; they mock the API client and do not replace backend or browser end-to-end tests. |
-| CI security scanning (SAST / dependency scanning) | Not implemented | CI runs lint/type/test/migration only |
+| CI security scanning (SAST / secret / dependency scanning) | Implemented | Bandit SAST gates at medium+ (all-severity run informational), gitleaks scans full git history, production `npm audit` gates, `pip-audit` and full `npm audit` are informational; fuzzing and license-policy gates are not configured |
 | Hardened multi-tenant sandbox | Not implemented | Baseline subprocess isolation only |
 | Calibrated mastery model | Not implemented | Fixed defaults, marked `provisional-v1` |
 | Email delivery / S3 storage | Not implemented | Local storage backend only |

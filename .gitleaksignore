@@ -1,0 +1,8 @@
+# Audited false positive.
+#
+# `backend/tests/conftest.py` sets a deterministic, test-only SECRET_KEY so the
+# suite can boot without a real environment file. It is never used outside the
+# test process and is not a credential. The current line carries an inline
+# `# gitleaks:allow`; this fingerprint covers the historical commit that first
+# introduced it, so a full-history scan stays clean without hiding new findings.
+bb9c4ea9f076e0aa4c5d50a1ccca7de09b1a5fe2:backend/tests/conftest.py:generic-api-key:15

@@ -32,6 +32,9 @@ Runtime properties
   * **No invented confidence.** TrOCR emits no calibrated confidence, so every
     region reports ``confidence=None`` rather than a token score relabelled as
     correctness.
+  * **Pinned revision.** The default checkpoint is loaded from the immutable
+    commit configured in ``OCR_MODEL_REVISION`` (a verified SHA for the shipped
+    model), so a moving branch/tag cannot silently change the weights.
 
 Timeout honesty: a single native ``model.generate`` call cannot be reliably
 interrupted by a Python timer. The per-page and per-job budgets are therefore
@@ -133,11 +136,13 @@ class TrocrOcrProvider(OcrProvider):
         self,
         *,
         model_id: str = DEFAULT_MODEL_ID,
+        revision: str = "",
         device: str = "auto",
         cache_dir: Optional[str] = None,
         local_files_only: bool = False,
     ) -> None:
         self.model_id = model_id
+        self.revision = revision
         self.requested_device = device
         self.cache_dir = cache_dir or None
         self.local_files_only = local_files_only
@@ -153,6 +158,7 @@ class TrocrOcrProvider(OcrProvider):
     def from_settings(cls, settings) -> "TrocrOcrProvider":
         return cls(
             model_id=settings.ocr_model_id,
+            revision=settings.ocr_model_revision,
             device=settings.ocr_device,
             cache_dir=settings.ocr_model_cache_dir or None,
             local_files_only=settings.ocr_local_files_only,
@@ -193,8 +199,12 @@ class TrocrOcrProvider(OcrProvider):
                 "local_files_only": self.local_files_only,
             }
             try:
-                processor = TrOCRProcessor.from_pretrained(self.model_id, **common)
-                model = VisionEncoderDecoderModel.from_pretrained(self.model_id, **common)
+                processor = TrOCRProcessor.from_pretrained(
+                    self.model_id, revision=self.revision or None, **common
+                )
+                model = VisionEncoderDecoderModel.from_pretrained(
+                    self.model_id, revision=self.revision or None, **common
+                )
             except Exception as exc:  # noqa: BLE001 - missing artifact / bad id
                 raise OcrError(
                     "TrOCR model artifacts are unavailable or could not be loaded",

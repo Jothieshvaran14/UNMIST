@@ -11,7 +11,7 @@ Legend:
 - ❌ **Not implemented** — the boundary exists and fails loudly; no functionality
   is claimed.
 
-Last verified: full backend suite **294 passed, 1 skipped** (opt-in real-model
+Last verified: full backend suite **296 passed, 1 skipped** (opt-in real-model
 smoke test) on Python 3.10 / SQLite, plus a live browser run of the
 knowledge-to-assessment journey against the development API (real source
 ingestion, learner submission, deterministic grading, persisted result).
@@ -330,7 +330,8 @@ above.
 | Structured JSON logging + correlation IDs | ✅ | `logging.py` |
 | Audit events with redaction | ✅ | `services/audit.py` |
 | Alembic migrations (5 chained revisions, single head, 33 tables) | ✅ | verified vs SQLite via `scripts/verify_migration.py`; upgrade → downgrade → re-upgrade all clean |
-| CI: lint (flake8), import order (isort), types (mypy), migration verify, tests, `pip-audit` (informational) | ✅ | `.github/workflows/ci.yml`, job `checks` |
+| CI: lint (flake8), import order (isort), types (mypy), migration verify, tests, SAST (bandit medium+ gate), `pip-audit` (informational) | ✅ | `.github/workflows/ci.yml`, job `checks` |
+| CI: full-history secret scan (gitleaks) | ✅ | `.github/workflows/ci.yml`, job `security`; one audited test-only false positive in `.gitleaksignore` |
 | CI: frontend typecheck, unit/component tests (Vitest), production build, `npm audit` prod gate + full audit (informational) | ✅ | `.github/workflows/ci.yml`, job `frontend`; 17 tests in 6 files |
 | PostgreSQL support | ⚠️ untested here | ORM is dialect-agnostic; only SQLite exercised in this environment |
 
@@ -380,10 +381,12 @@ above.
   suite in CI, so token refresh, real network failure modes, and cross-tenant
   behaviour remain covered by backend tests and manual live runs rather than
   the frontend suite.
-- **CI security scanning (SAST).** CI runs lint/type/test/migration checks plus
-  dependency-vulnerability scanning (a gating `npm audit --omit=dev
-  --audit-level=high`, an informational full `npm audit`, and an informational
-  `pip-audit`), but **no SAST, secret scanning, or fuzzing** is configured.
+- **CI security scanning (SAST and secrets).** CI now runs gitleaks over the
+  full git history and bandit at medium severity and above (gating), plus an
+  informational all-severity bandit run. Dependency scanning remains as before
+  (gating production `npm audit --omit=dev --audit-level=high`, informational
+  full `npm audit`, informational `pip-audit`). Fuzzing and license-policy
+  gates are still not configured.
 - **Hardened code sandbox.** The sandbox is a subprocess baseline with time and
   import controls. It is **not** reviewed as a multi-tenant isolation boundary.
 - **Calibrated mastery.** BKT parameters are fixed defaults, explicitly marked

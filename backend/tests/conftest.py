@@ -12,7 +12,9 @@ import os
 os.environ.setdefault("ENVIRONMENT", "test")
 os.environ.setdefault("TEST_DATABASE_URL", "sqlite:///./data/unmist_test.db")
 os.environ.setdefault(
-    "SECRET_KEY", "test-secret-key-that-is-long-enough-0123456789abcdef"
+    "SECRET_KEY",
+    # Test-only deterministic value; never used outside the test process.
+    "test-secret-key-that-is-long-enough-0123456789abcdef",  # gitleaks:allow
 )
 os.environ.setdefault("RETRIEVAL_ALLOWED_HOSTS", "")
 

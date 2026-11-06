@@ -378,6 +378,25 @@ def test_invalid_ocr_device_rejected(monkeypatch):
     monkeypatch.delenv("OCR_DEVICE", raising=False)
 
 
+def test_default_trocr_model_is_pinned_to_an_immutable_revision():
+    settings = load_settings()
+    assert settings.ocr_model_id == "microsoft/trocr-base-handwritten"
+    assert len(settings.ocr_model_revision) == 40
+    assert all(char in "0123456789abcdef" for char in settings.ocr_model_revision)
+
+
+def test_custom_model_without_revision_does_not_inherit_default_pin(monkeypatch):
+    monkeypatch.setenv("OCR_MODEL_ID", "example/custom-trocr")
+    from app.config import reset_settings_for_tests
+
+    reset_settings_for_tests()
+    try:
+        assert load_settings().ocr_model_revision == ""
+    finally:
+        reset_settings_for_tests()
+        monkeypatch.delenv("OCR_MODEL_ID", raising=False)
+
+
 # --- evaluation metrics ----------------------------------------------------
 
 

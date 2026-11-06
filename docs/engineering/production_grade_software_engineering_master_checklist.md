@@ -575,8 +575,8 @@ system or release process.
 -   [ ] Vulnerability scanning for direct and transitive dependencies.
 -   [ ] Dependency lockfiles and controlled updates.
 -   [ ] Package provenance and trusted registries.
--   [ ] Secret scanning.
--   [ ] Static Application Security Testing (SAST).
+-   [x] Secret scanning.
+-   [x] Static Application Security Testing (SAST).
 -   [ ] Dynamic Application Security Testing (DAST).
 -   [ ] Infrastructure-as-Code scanning.
 -   [ ] Container image scanning.
@@ -1158,14 +1158,16 @@ are the generic target, not a claim about this repository.
     `package-lock.json` committed and installed with `npm ci`.
 -   [x] **§3 Automated CI on every push/PR** — `.github/workflows/ci.yml`:
     `checks` (lint, isort, mypy, migrations + `scripts/verify_migration.py`,
-    full pytest, informational `pip-audit`) and `frontend` (typecheck,
-    Vitest component tests, production build, **gating**
+    full pytest, bandit SAST at medium+, informational all-severity bandit and
+    `pip-audit`), `security` (gitleaks full-history secret scan), and
+    `frontend` (typecheck, Vitest component tests, production build, **gating**
     `npm audit --omit=dev --audit-level=high`, informational full audit).
-    Verified green on GitHub Actions run `40266724672` (both jobs, every step).
+    The two original jobs were verified green on GitHub Actions run
+    `40266724672`; the `security` job was added in Batch 4.
 -   [x] **§3 Database migration validation** — `alembic upgrade head` then
     `scripts/verify_migration.py` (33 tables: migration schema == ORM
     metadata), in CI and locally; upgrade → downgrade → re-upgrade clean.
--   [x] **§16 Unit and integration tests** — 294 passed, 1 skipped on
+-   [x] **§16 Unit and integration tests** — 296 passed, 1 skipped on
     Python 3.10 / SQLite, reproduced locally and in CI; plus 17 Vitest +
     Testing Library frontend component tests in 6 files (mocked API client).
 -   [x] **§16 Authorization and tenant-isolation tests** —
@@ -1185,15 +1187,17 @@ are the generic target, not a claim about this repository.
 ### Partially done (stated limits)
 
 -   [~] **§3 Security and license policy checks** — dependency audits run
-    (production `npm audit` gates; `pip-audit` informational). **No SAST,
-    no secret scanning, no license-policy gate.**
+    (production `npm audit` gates; `pip-audit` informational), bandit SAST
+    gates at medium+ (all-severity run informational), and gitleaks scans the
+    full git history. **No license-policy gate and no fuzzing.**
 -   [~] **§16 End-to-end tests for critical user journeys** — the backend
     journey is automated (`test_documents_workflow_e2e.py`); the SPA has
     **no automated E2E suite** and its error paths were verified by manual
     browser runs against a live backend.
--   [~] **§19 Frontend production quality** — typecheck, production build
-    and dependency audit in CI; no unit tests, no automated accessibility
-    or cross-browser suite (manual accessibility-tree checks only).
+-   [~] **§19 Frontend production quality** — typecheck, production build,
+    dependency audit, and 17 Vitest + Testing Library component tests in CI;
+    no automated accessibility or cross-browser suite (manual
+    accessibility-tree checks only).
 -   [~] **§9 Authentication** — Argon2id, short-lived access tokens,
     hashed refresh tokens with rotation/reuse detection; **no MFA, no
     password reset, no lockout, no application-layer rate limiting.**

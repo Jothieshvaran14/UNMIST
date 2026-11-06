@@ -36,6 +36,7 @@ def main() -> int:
 
     settings = get_settings()
     model_id = settings.ocr_model_id
+    revision = settings.ocr_model_revision or None
 
     # Verify license metadata from the official repository before fetching.
     import httpx
@@ -53,6 +54,7 @@ def main() -> int:
     license_id = (info.get("cardData") or {}).get("license") or "unknown"
     gated = info.get("gated", False)
     print(f"model     : {model_id}")
+    print(f"revision  : {revision or '(library default)'}")
     print(f"license   : {license_id}")
     print(f"gated     : {gated}")
     if gated:
@@ -68,9 +70,13 @@ def main() -> int:
     cache_dir = settings.ocr_model_cache_dir or None
     # Load the processor first: it is small and confirms the tokenizer/config
     # side is intact before the ~1.27 GiB weights download begins.
-    processor = TrOCRProcessor.from_pretrained(model_id, cache_dir=cache_dir)
+    processor = TrOCRProcessor.from_pretrained(
+        model_id, revision=revision, cache_dir=cache_dir
+    )
     print(f"Processor loaded: {type(processor).__name__}")
-    model = VisionEncoderDecoderModel.from_pretrained(model_id, cache_dir=cache_dir)
+    model = VisionEncoderDecoderModel.from_pretrained(
+        model_id, revision=revision, cache_dir=cache_dir
+    )
     n_params = sum(p.numel() for p in model.parameters())
     print(f"Loaded: {type(model).__name__} with {n_params:,} parameters")
     print("Cache is now populated; the opt-in smoke test can run.")

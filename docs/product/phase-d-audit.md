@@ -93,8 +93,8 @@ deliberately not possible in this environment.
 | Backend lint / isort / mypy / migrations / tests | ✅ verified working | CI job `checks`, green on run `40268414340` |
 | Frontend typecheck / component tests / production build / prod dependency audit | ✅ verified working | CI job `frontend`; Vitest suite of 17 tests in 6 files runs as a gating step |
 | Frontend test suite | ✅ verified working (component-level) | Vitest 2.1.9 + Testing Library (jsdom); `npm run test`; API client mocked, so this does not prove server behaviour |
-| SAST | ❌ missing | No analyser in CI |
-| Secret detection | ❌ missing | No scanner in CI |
+| SAST | ✅ verified working | Bandit medium/high gates; all-severity run is informational (low findings reviewed, not suppressed) |
+| Secret detection | ✅ verified working | Gitleaks full-history scan; one audited test-only false positive in `.gitleaksignore` |
 | Backend dependency audit | ⚠️ informational | `pip-audit` runs with `continue-on-error` (no hash pinning) |
 
 ### Blocked in this environment
@@ -201,4 +201,29 @@ Batch 3 added a frontend regression suite and made it gating in CI.
 - **No production impact:** the production `npm audit --omit=dev
   --audit-level=high` gate still passes; the only findings remain the two
   pre-existing moderate `react-router` advisories.
+
+## Status after Batch 4
+
+Batch 4 added security scanning and documented the gating rationale.
+
+- **Secret detection:** a new `security` CI job runs `gitleaks` over the full
+  git history (a removed secret still matters if it remains in history). One
+  audited false positive — the deterministic test-only `SECRET_KEY` in
+  `backend/tests/conftest.py` — is recorded with its rationale in
+  `.gitleaksignore`; the current line also carries `# gitleaks:allow`. A local
+  full-history scan reports **no leaks**; CI runs the same pinned image.
+- **SAST:** bandit runs in the `checks` job. Medium/high findings gate; the
+  all-severity run is informational so reviewed low-severity findings (asserts
+  in operator scripts, the sandbox subprocess call, test-only passwords) remain
+  visible rather than suppressed. The initial run found four medium `B615`
+  findings: TrOCR loaded `from_pretrained()` without an immutable revision.
+  This was fixed, not waived — the default checkpoint is now pinned to the
+  verified Hugging Face commit `eaacaf452b06415df8f10bb6fad3a4c11e609406`
+  (`OCR_MODEL_REVISION`), and custom model IDs must supply their own revision.
+- **Dependency vulnerabilities:** the production `npm audit` gate is unchanged;
+  `pip-audit` and the full `npm audit` remain informational because the pinned
+  Python tree has advisories without fixed releases and the frontend dev
+  toolchain carries known advisories. Both are documented rather than hidden.
+- **Already-gating checks:** backend lint/isort/mypy/migration/tests and
+  frontend typecheck/tests/build continue to gate.
 
