@@ -48,12 +48,13 @@ several items there are load-bearing, not decoration.
 | Durable job queue | ✅ working | DB-backed, idempotent, claim/lease/run semantics |
 | Document upload & preprocessing | ✅ working | Magic-byte validation, image normalization, optional PDF rasterization |
 | Questions, rubrics, grading | ✅ working | Deterministic checks (numeric/exact/contains/regex/code/prose) |
+| Knowledge-to-assessment UI | ✅ working | `/knowledge/:id` → `/questions` → `/questions/:id`; learner answer key redacted; attempts persisted |
 | Question/answer segmentation | ✅ working | Deterministic rule baseline over OCR regions; no accuracy claim |
 | Spaced retention | ✅ working | SM-2-style scheduling, due-review queries |
 | Portfolios & public profiles | ✅ working | Curated items, public read-only endpoint |
 | Audit log | ✅ working | Append-only events with secret redaction |
 | Migrations | ✅ working | 5 chained revisions, single head, verified against SQLite |
-| Web frontend | ✅ working | React SPA covering all primary screens; see below |
+| Web frontend | ✅ working | React SPA covering all primary screens; 17 Vitest component tests; see below |
 | OCR / handwriting | ⚠️ provisional | Provider-neutral pipeline implemented; TrOCR is opt-in and **unverified here** |
 | Mastery estimation (BKT) | ⚠️ provisional | Bayesian Knowledge Tracing, **uncalibrated** (`provisional-v1`) |
 | Code sandbox | ⚠️ baseline | Subprocess isolation; **not** a hardened multi-tenant sandbox |

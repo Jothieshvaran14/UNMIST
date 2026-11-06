@@ -12,9 +12,10 @@ Legend:
   is claimed.
 
 Last verified: full backend suite **296 passed, 1 skipped** (opt-in real-model
-smoke test) on Python 3.10 / SQLite, plus a live browser run of the
-knowledge-to-assessment journey against the development API (real source
-ingestion, learner submission, deterministic grading, persisted result).
+smoke test) on Python 3.10 / SQLite, the **17-test frontend component suite**,
+and a live browser run of the knowledge-to-assessment journey against the
+development API (real source ingestion, learner submission, deterministic
+grading, persisted result).
 
 A route-by-route audit of the knowledge-to-assessment surface (backend, tests,
 frontend consumers, CI) lives in

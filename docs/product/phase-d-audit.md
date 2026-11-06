@@ -90,7 +90,7 @@ deliberately not possible in this environment.
 
 | Capability | Status | Evidence |
 | --- | --- | --- |
-| Backend lint / isort / mypy / migrations / tests | ✅ verified working | CI job `checks`, green on run `40268414340` |
+| Backend lint / isort / mypy / migrations / tests | ✅ verified working | CI job `checks`, green on run `42250874579` (all three jobs) |
 | Frontend typecheck / component tests / production build / prod dependency audit | ✅ verified working | CI job `frontend`; Vitest suite of 17 tests in 6 files runs as a gating step |
 | Frontend test suite | ✅ verified working (component-level) | Vitest 2.1.9 + Testing Library (jsdom); `npm run test`; API client mocked, so this does not prove server behaviour |
 | SAST | ✅ verified working | Bandit medium/high gates; all-severity run is informational (low findings reviewed, not suppressed) |
@@ -226,4 +226,53 @@ Batch 4 added security scanning and documented the gating rationale.
   toolchain carries known advisories. Both are documented rather than hidden.
 - **Already-gating checks:** backend lint/isort/mypy/migration/tests and
   frontend typecheck/tests/build continue to gate.
+
+## Phase D completion (Batch 5)
+
+Phase D shipped the knowledge-to-assessment journey end to end:
+
+- catalogue and source-evidence APIs, attempt history, org-topic creation, and
+  learner answer-key redaction (Batch 2);
+- the SPA journey `/knowledge/:id` → `/questions` → `/questions/:id`, with
+  rubric display, attempt submission, deterministic criterion results and
+  persisted history (Batch 2);
+- two genuine grading-evidence defects fixed (numeric token spans and
+  multi-element span normalization) (Batch 2);
+- a 17-test frontend regression suite, gating in CI (Batch 3);
+- bandit SAST and full-history gitleaks scanning, plus a pinned TrOCR model
+  revision (Batch 4).
+
+### Verified final state
+
+- Backend: **296 passed, 1 skipped** on Python 3.10 / SQLite.
+- Frontend: **17 passed** in 6 Vitest + Testing Library files.
+- CI: run `42250874579`, all three jobs (`checks`, `security`, `frontend`) green,
+  every step successful.
+- Production dependency audit: `npm audit --omit=dev --audit-level=high` passes;
+  the two moderate `react-router` advisories remain deferred.
+- Secret scan: full history clean; the one audited test-only false positive is
+  documented in `.gitleaksignore`.
+- SAST: bandit medium+ clean; the all-severity run is informational.
+
+### Remaining limitations
+
+- Question/rubric **authoring** is API-only; the SPA can consume but not create
+  questions or rubrics.
+- Human resolution of `review_status="review"` (grading review) has no route or
+  UI.
+- Grading **accuracy** has not been evaluated against a labelled set; only
+  deterministic checker behaviour is tested.
+- PostgreSQL remains unvalidated; the suite is SQLite-only.
+- Genuine TrOCR inference is still unverified here (weights egress-blocked), and
+  the IAM training-data terms remain unconfirmed.
+- No browser end-to-end suite in CI; the live journey was verified manually.
+- No fuzzing or license-policy gate.
+
+### Recommended next batch
+
+A coherent next batch would be **question/rubric authoring plus human grading
+review**: authoring UI over the existing API, a route to resolve
+`review_status="review"`, and HTTP tests for both. That closes the remaining
+authoring/review gap without changing the assessment contract. It has not been
+started.
 
