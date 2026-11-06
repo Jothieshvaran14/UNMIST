@@ -1,0 +1,140 @@
+# Phase D audit — knowledge-to-assessment workflow
+
+Audited at commit `0337104` (Phase C complete). Every row below was checked
+against the code, not against documentation. "Verified working" means a route
+or service exists **and** has executed test coverage; "partially implemented"
+means something real exists but the user-facing workflow cannot be completed;
+"missing" means no implementation; "blocked" means implementation is
+deliberately not possible in this environment.
+
+## Method
+
+- Backend: every route module under `backend/app/api/v1/` (49 v1 routes),
+  their services, models, schemas, and the tests that exercise them.
+- Frontend: every route in `frontend/src/App.tsx`, the API client
+  (`frontend/src/services/api.ts`), and page-level call sites.
+- CI: `.github/workflows/ci.yml` (only workflow in the repository).
+- Live state: the development SQLite database.
+
+## Gap matrix
+
+### Knowledge topics, source catalogue, and source evidence
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Create / list / read topics with viewer scoping | ✅ verified working | `POST/GET /api/v1/topics`, `GET /topics/{id}`; `test_cross_tenant_authorization.py` (3 HTTP tests lock the scoping) |
+| Ingest a source (licence gate → fetch → passages → provenance) | ⚠️ partially implemented | `POST /topics/{id}/sources` → `services/knowledge/ingestion.py`; service-level coverage only (`test_retrieval.py` 10, `test_extraction.py` 6) — **no HTTP test** |
+| Read the source catalogue | ❌ missing | No `GET /topics/{id}/sources`, no `GET /sources/{id}` |
+| Read source passages / evidence | ❌ missing | `SourcePassage` is never returned by any route |
+| Topic update / delete | ❌ missing | No `PATCH`/`DELETE /topics/{id}` |
+| Org-owned topics | ❌ missing | `create_topic` hard-codes `org_id=None` (`knowledge.py:54`) |
+
+### Question catalogue
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Create a question | ✅ verified working | `POST /api/v1/questions`; object-level authz tested |
+| Read a question with object-level authz | ⚠️ partially implemented | `GET /questions/{id}`; cross-tenant denial tested — but `reference_answer` + `checks` (the answer key) are returned to **every** reader of the topic |
+| List questions (catalogue) | ❌ missing | No `GET /questions`, no topic-scoped listing |
+| Question update / delete / versioning | ❌ missing | `Question.version` is never incremented |
+| Question-level evidence links | ❌ missing | No passage/claim link on `Question` |
+
+### Rubrics
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Create a rubric version | ✅ verified working | `POST /questions/{id}/rubrics`; tested in `test_cross_tenant_authorization.py` |
+| List rubric versions | ⚠️ partially implemented | `GET /questions/{id}/rubrics` — returns every version's `check.expected` and `acceptable_alternatives` to any topic reader |
+| Edit criteria after creation | ❌ missing | Only "create a new version" exists; no `PATCH`, no per-criterion endpoints |
+| Single-rubric read | ❌ missing | No `GET .../rubrics/{id}` |
+| Rubric UI | ❌ missing | No frontend route or component |
+
+### Assessment attempts and evaluation
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Create attempt (idempotency key) | ✅ verified working | `POST /api/v1/assessments` |
+| Submit + deterministic criterion-level grading | ✅ verified working | `POST /assessments/{id}/submit` → `services/learning/grading.py`; 9 service tests in `test_grading.py` (numeric, exact, contains, regex, code, sandbox, prose evidence) |
+| Read an attempt with criterion results | ✅ verified working | `GET /assessments/{id}`, owner-scoped |
+| List attempts | ❌ missing | No `GET /assessments`; history only via `GET /me/profile` |
+| Human review of flagged criterion results | ❌ missing | `review_status="review"` is written but no route can resolve it |
+| Assessment-taking UI | ❌ missing | `AssessmentsPage` is a read-only history table; no attempt can be started from the SPA |
+| Grading accuracy claim | ⚠️ unmeasured | Deterministic checks are tested for behaviour; no labelled evaluation of grading accuracy exists |
+
+### Knowledge graph
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Build graph versions, list versions, roll back | ⚠️ partially implemented | Routes + 5 service tests (`test_graph_service.py`); no HTTP tests |
+| Node/edge retrieval | ❌ missing | `GraphVersionResponse` carries counts only; concepts/relationships are never exposed |
+| Graph visualization | ❌ missing | `KnowledgePage` states the API exposes no node/edge list |
+
+### Retention
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Due-review query | ✅ verified working | `GET /learners/me/reviews/due`; 5 service tests |
+| Record a review (SM-2) | ✅ verified working (API) | `POST /learners/me/reviews/{id}`; no frontend consumer |
+| Schedule create / edit / suspend | ❌ missing | Schedules are created server-side only; no CRUD routes |
+| Review-submission UI | ❌ missing | `RetentionPage` is read-only by design |
+
+### Documents (context)
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Upload → preprocess → OCR → segment → review | ✅ verified working | Phase C; live browser E2E + 281 backend tests |
+| Deletion with tombstone + audit | ✅ verified working | Phase C; live E2E + purge tests |
+| Server-side search | ❌ missing | `GET /documents` accepts `limit`/`offset`/`org_id` only; the SPA filters the loaded page client-side |
+
+### Platform and CI
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Backend lint / isort / mypy / migrations / tests | ✅ verified working | CI job `checks`, green on run `40268414340` |
+| Frontend typecheck / production build / prod dependency audit | ✅ verified working | CI job `frontend`, same run |
+| Frontend test suite | ❌ missing | No test runner, no test file, no `test` script anywhere in `frontend/` |
+| SAST | ❌ missing | No analyser in CI |
+| Secret detection | ❌ missing | No scanner in CI |
+| Backend dependency audit | ⚠️ informational | `pip-audit` runs with `continue-on-error` (no hash pinning) |
+
+### Blocked in this environment
+
+| Capability | Status | Reason |
+| --- | --- | --- |
+| Genuine TrOCR inference | 🚫 blocked | Model weights cannot be downloaded; only the labelled `fake` test double is available |
+| PostgreSQL validation | 🚫 blocked | No server provisioned; nothing may be claimed beyond SQLite |
+| LLM-backed extraction | 🚫 blocked by design | `LLM_PROVIDER=none` fails loudly |
+| IAM / dataset terms verification | 🚫 blocked | No authoritative source available offline |
+
+## Selected workflow
+
+**Knowledge → assessment (RubricLens + LearnTrace).** It is the product's core
+promise and the only major flow with *zero* user interface: the backend can
+create questions, rubric versions, attempts and criterion-level results, but a
+user cannot browse a question, read its rubric, answer it, or see a result.
+Every other gap is narrower (graph rendering, retention CRUD, search) or
+environment-blocked.
+
+The workflow to complete:
+
+1. Browse topics and questions (new catalogue endpoint + UI).
+2. Open a question: prompt, provenance, and the topic's source evidence
+   (new read endpoints for the source catalogue and passages).
+3. Inspect the rubric and its criteria (answer-bearing fields redacted for
+   learners).
+4. Start an attempt and submit an answer.
+5. Server-side deterministic grading (existing `grading.py`).
+6. Criterion-level results, feedback and evidence spans (existing payload).
+7. Persisted attempts visible after refresh and re-login (new attempt list).
+8. Owner/tenant authorization at every step (existing rules, extended to the
+   new routes and verified with HTTP tests).
+
+## Execution plan
+
+| Batch | Deliverable |
+| --- | --- |
+| 1 | This audit; committed and pushed on its own |
+| 2 | Catalogue + evidence APIs, answer-key exposure policy, attempt list, the two UI pages, HTTP journey tests |
+| 3 | Vitest + Testing Library setup; regression tests for auth, error/empty states, question/rubric rendering, assessment submission, and Phase C document flows; run in CI |
+| 4 | Secret detection + SAST in CI, frontend tests gating, documented rationale for informational checks |
+| 5 | README / feature-status / checklist updates, final verification, release commit |

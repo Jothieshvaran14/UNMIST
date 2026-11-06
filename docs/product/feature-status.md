@@ -14,6 +14,10 @@ Legend:
 Last verified: full backend suite **262 passed, 1 skipped** (opt-in real-model
 smoke test) on Python 3.10 / SQLite.
 
+A route-by-route audit of the knowledge-to-assessment surface (backend, tests,
+frontend consumers, CI) lives in
+[`phase-d-audit.md`](phase-d-audit.md).
+
 ---
 
 ## 1. Authentication & accounts
