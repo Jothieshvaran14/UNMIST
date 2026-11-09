@@ -16,10 +16,12 @@ import type {
   DocumentSegment,
   GraphVersion,
   HealthResponse,
+  KnowledgeGraph,
   LearnerProfile,
   LoginRequest,
   MasteryEntry,
   OcrRegion,
+  Overview,
   Page,
   Passage,
   PortfolioItem,
@@ -265,6 +267,28 @@ export function listGraphVersions(topicId: string, signal?: AbortSignal): Promis
     `${V1}/topics/${encodeURIComponent(topicId)}/graphs`,
     { signal },
   );
+}
+
+/**
+ * `GET /v1/graph` — bounded, authorized concepts and stored relationships.
+ *
+ * `topic_id` narrows to one visible topic; omitting it spans every topic the
+ * caller may read. The server reports full totals and `truncated`, so the UI
+ * must say when it is not showing everything.
+ */
+export function getKnowledgeGraph(
+  params: { topic_id?: string; limit?: number } = {},
+  signal?: AbortSignal,
+): Promise<KnowledgeGraph> {
+  return request<KnowledgeGraph>(`${V1}/graph`, {
+    query: { topic_id: params.topic_id, limit: params.limit ?? 500 },
+    signal,
+  });
+}
+
+/** `GET /v1/overview` — real owner/learner/visible-topic aggregates. */
+export function getOverview(signal?: AbortSignal): Promise<Overview> {
+  return request<Overview>(`${V1}/overview`, { signal });
 }
 
 /** `GET /v1/topics/{id}` — one topic the caller may read. */

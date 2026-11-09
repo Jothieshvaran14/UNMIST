@@ -11,13 +11,16 @@ Legend:
 - ❌ **Not implemented** — the boundary exists and fails loudly; no functionality
   is claimed.
 
-Last verified: full backend suite **296 passed, 1 skipped** (opt-in real-model
-smoke test) on Python 3.10 / SQLite, the **23-test frontend component suite in 7
+Last verified: full backend suite **307 passed, 1 skipped** (opt-in real-model
+smoke test) on Python 3.10 / SQLite, the **33-test frontend component suite in 9
 files**, a live browser run of the knowledge-to-assessment journey against the
 development API (real source ingestion, learner submission, deterministic
 grading, persisted result), and a live authenticated shell check for Phase E
 Batch A (dark tokens, active navigation, breadcrumbs, account menu, persisted
-collapse).
+collapse). Phase E Batch B (knowledge-graph workspace + real-data overview) is
+covered by 11 new backend tests and 10 new frontend tests; its canvas is not
+drawn under jsdom, so the component tests exercise the accessible list/table
+fallback that carries the same data.
 
 A route-by-route audit of the knowledge-to-assessment surface (backend, tests,
 frontend consumers, CI) lives in
@@ -79,6 +82,9 @@ gap matrix lives in [`phase-e-audit.md`](phase-e-audit.md).
 | Immutable published graph versions | ✅ | `test_graph_service.py` |
 | Rollback to a prior version | ✅ | `test_graph_service.py` |
 | Version listing / diffing | ✅ | `test_graph_service.py` |
+| Read-only graph projection (`GET /graph`) | ✅ | `test_graph_and_overview.py`; visible-topic scope, optional authorized `topic_id`, bounded limit |
+| Relationship status/confidence/evidence exposed unchanged | ✅ | `test_graph_and_overview.py`; all stored edges are rule-derived and default `unverified` |
+| Per-concept mastery for the caller only | ✅ | `test_graph_and_overview.py`; provisional `bkt-provisional-v1` |
 
 ## 5. Jobs & workers
 
@@ -321,6 +327,59 @@ through the accessibility tree and keyboard paths manually.
 **CI:** commit `89bfc0abf8f0dff6f2def9f75ef05f471ff83df5` passed all three CI
 jobs (`checks`, `security`, `frontend`) in GitHub Actions run `42575430632`.
 
+## 5h. Knowledge graph workspace & overview dashboard (Phase E, Batch B)
+
+**Scope in one line:** a real, interactive view of stored graph data and a real
+aggregate dashboard — every node, edge, metric and activity entry comes from the
+backend; nothing is synthesised, and provisional mastery is labelled as such.
+
+| Behaviour | Status | Evidence |
+| --- | --- | --- |
+| Bounded read-only `GET /api/v1/graph` | ✅ | `api/v1/graph.py`, `services/knowledge/graph_view.py`; `limit` 1–2000 (default 500) |
+| Server-side topic authorization and visible-topic scope | ✅ | `authorize_topic_access` + `visible_topic_ids`; `test_graph_and_overview.py` |
+| Stored concept nodes with real ids and detail links | ✅ | `/knowledge/:topicId`; nodes carry `topic_id`, canonical name, definition, aliases, verification status |
+| Stored relationship edges with type, confidence, status, evidence | ✅ | `GraphEdgeResponse`; evidence `{passage_id, kind}`; kinds `text` / `co_occurrence` |
+| Explicit unverified/inferred distinction | ✅ | dashed unverified edges, status/confidence in the details panel and legend; copy states “status is not proof” |
+| Per-concept provisional mastery | ✅ | caller-scoped `MasteryEstimate`; labelled `provisional · uncalibrated` |
+| Interactive canvas (pan, zoom, drag, select, connected-edge highlight, fit/reset/focus) | ✅ | `KnowledgeGraphCanvas.tsx` (Cytoscape); bounded graph |
+| Search, subject, relationship-type, status and mastery filters | ✅ | client-side over the bounded response; `KnowledgePage.test.tsx` |
+| Accessible list/table fallback for the same data and selection | ✅ | canvas skips under jsdom; 5 component tests exercise the fallback |
+| Honest empty and failure states | ✅ | “No concepts to display”, retry on error; tests cover both |
+| Real aggregate `GET /api/v1/overview` | ✅ | `services/overview.py`; owner/learner/visible-topic scoping |
+| Real metrics: documents, processed, topics, questions, assessments, retention due, attention | ✅ | `test_graph_and_overview.py` |
+| Mastery distribution and strong/attention topic comparison | ✅ | CSS bars (no chart dependency); threshold mean ≥0.85 / <0.60 |
+| Explicit provisional-mastery disclaimer | ✅ | `bkt-provisional-v1`, “not calibrated or validated”; component test asserts it |
+| Persisted recent activity only | ✅ | bounded list from attempts/reviews/documents; links to existing routes |
+| Action-oriented next actions | ✅ | links to Documents, Retention, Assessments, Knowledge; empty account starts with “Upload your first document” |
+| `/me/profile` personal-topic leak fixed | ✅ | scoped through `visible_topic_ids`; regression test asserts a user sees only their own personal topic |
+
+**Relationship semantics (stated limits):** there is **no graph write API** and
+no manual edge authoring. Every stored edge was produced by the deterministic
+extractor; `status` defaults to `unverified`, `confidence` is the extractor's
+recorded value rather than a calibrated probability, and `co_occurrence`
+evidence is an inference from proximity, not an explicit statement. The UI never
+upgrades an inferred or unverified edge to “verified”.
+
+**Graph scope limits:** the endpoint returns a bounded slice (default 500, the
+client requests 1000). Topic filtering is server-side; search/type/status/mastery
+filtering is client-side over that slice. `truncated` is reported so the UI can
+say when the view is incomplete. Mastery appears only where the caller has an
+estimate for that concept.
+
+**Overview limits:** there is no historical time-series or trend chart — the
+activity list is the persisted events that exist, and no chart is drawn from
+synthetic data. Mastery thresholds are product heuristics over an uncalibrated
+model, not validated competence bands. The dashboard does not claim a metric is
+“good” or “improving”; it only reports what the backend can compute.
+
+**CI:** Batch B is verified by 11 backend tests in
+`test_graph_and_overview.py` and 10 frontend tests
+(`KnowledgePage.test.tsx`, `OverviewPage.test.tsx`). Full suites: backend
+**307 passed, 1 skipped**; frontend **33 passed in 9 files**. Typecheck, build,
+flake8, isort and mypy are clean; the graph engine is isolated in the lazy
+`KnowledgePage` chunk (main JS ~269 kB) so the overview does not pull Cytoscape
+into the eager bundle.
+
 ## 6. Assessment & grading (RubricLens)
 
 | Feature | Status | Evidence |
@@ -374,7 +433,7 @@ jobs (`checks`, `security`, `frontend`) in GitHub Actions run `42575430632`.
 | Alembic migrations (5 chained revisions, single head, 33 tables) | ✅ | verified vs SQLite via `scripts/verify_migration.py`; upgrade → downgrade → re-upgrade all clean |
 | CI: lint (flake8), import order (isort), types (mypy), migration verify, tests, SAST (bandit medium+ gate), `pip-audit` (informational) | ✅ | `.github/workflows/ci.yml`, job `checks` |
 | CI: full-history secret scan (gitleaks) | ✅ | `.github/workflows/ci.yml`, job `security`; one audited test-only false positive in `.gitleaksignore` |
-| CI: frontend typecheck, unit/component tests (Vitest), production build, `npm audit` prod gate + full audit (informational) | ✅ | `.github/workflows/ci.yml`, job `frontend`; 23 tests in 7 files |
+| CI: frontend typecheck, unit/component tests (Vitest), production build, `npm audit` prod gate + full audit (informational) | ✅ | `.github/workflows/ci.yml`, job `frontend`; 33 tests in 9 files |
 | PostgreSQL support | ⚠️ untested here | ORM is dialect-agnostic; only SQLite exercised in this environment |
 
 ---
@@ -415,15 +474,18 @@ jobs (`checks`, `security`, `frontend`) in GitHub Actions run `42575430632`.
   PDF renderer. Install the optional `pdf` extra (`pypdfium2`, BSD-3-Clause /
   Apache-2.0) to enable it. Without it, PDFs that require rasterization fail with
   a clear, permanent `pdf_renderer_unavailable` error rather than a wrong result.
-- **Frontend test coverage is component-level.** The React SPA has 23
-  Vitest + Testing Library tests in 7 files, covering route protection,
+- **Frontend test coverage is component-level.** The React SPA has 33
+  Vitest + Testing Library tests in 9 files, covering route protection,
   catalogue empty/error/retry, learner answer-key redaction, attempt submission
   and persisted results, document stage attribution, deletion honesty, segment
-  review, and the Phase E shell (active nav, breadcrumbs, account menu, Escape
-  dismissal, collapse persistence, drawer). They mock `@/services/api`; there is
-  no browser end-to-end suite in CI, so token refresh, real network failure
-  modes, and cross-tenant behaviour remain covered by backend tests and manual
-  live runs rather than the frontend suite.
+  review, the Phase E shell (active nav, breadcrumbs, account menu, Escape
+  dismissal, collapse persistence, drawer), the knowledge-graph workspace
+  (rendering, selection/details, search/status filters, empty, failure/retry),
+  and the overview dashboard (real metrics, provisional-mastery labelling,
+  persisted activity, next actions, empty, failure/retry). They mock
+  `@/services/api`; there is no browser end-to-end suite in CI, so token
+  refresh, real network failure modes, and cross-tenant behaviour remain covered
+  by backend tests and manual live runs rather than the frontend suite.
 - **CI security scanning (SAST and secrets).** CI now runs gitleaks over the
   full git history and bandit at medium severity and above (gating), plus an
   informational all-severity bandit run. Dependency scanning remains as before

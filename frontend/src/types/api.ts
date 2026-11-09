@@ -226,7 +226,7 @@ export interface Topic {
   created_by: string | null;
 }
 
-/** `GraphVersionResponse` — counts only; the API exposes no node/edge list. */
+/** `GraphVersionResponse` — immutable version metadata and counts. */
 export interface GraphVersion {
   id: string;
   version: number;
@@ -235,6 +235,118 @@ export interface GraphVersion {
   relationship_count: number;
   validation_report: Record<string, unknown>;
   created_at: string;
+}
+
+/** `GraphNodeResponse` — one stored concept and the caller's own mastery. */
+export interface GraphNode {
+  id: string;
+  topic_id: string;
+  topic_name: string;
+  stable_key: string;
+  canonical_name: string;
+  definition: string | null;
+  explanation: string | null;
+  aliases: string[];
+  difficulty: number | null;
+  verification_status: string;
+  last_verified_at: string | null;
+  mastery_probability: number | null;
+  mastery_state: string | null;
+  mastery_model_version: string | null;
+  mastery_evidence_count: number | null;
+  mastery_last_activity_at: string | null;
+}
+
+/** `GraphEdgeResponse` — a stored relationship plus recorded evidence. */
+export interface GraphEdge {
+  id: string;
+  from_concept_id: string;
+  to_concept_id: string;
+  relationship_type: string;
+  confidence: number;
+  status: string;
+  evidence: Array<Record<string, unknown>>;
+  evidence_kinds: string[];
+}
+
+export interface GraphTopic {
+  id: string;
+  name: string;
+  slug: string;
+}
+
+/** `GET /v1/graph` — bounded, authorized node/edge view. */
+export interface KnowledgeGraph {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  topics: GraphTopic[];
+  relationship_types: string[];
+  total_nodes: number;
+  total_edges: number;
+  returned_nodes: number;
+  returned_edges: number;
+  truncated: boolean;
+  limit: number;
+  generated_at: string;
+  relationship_semantics: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* Overview (`backend/app/schemas/overview.py`)                        */
+/* ------------------------------------------------------------------ */
+
+export interface OverviewMetrics {
+  documents_total: number;
+  documents_processed: number;
+  documents_processing: number;
+  documents_needing_review: number;
+  topics_total: number;
+  questions_total: number;
+  assessments_completed: number;
+  retention_due: number;
+  topics_needing_attention: number;
+}
+
+export interface MasteryDistributionBucket {
+  state: string;
+  count: number;
+}
+
+export interface TopicMasterySummary {
+  topic_id: string;
+  topic_name: string;
+  assessed_concepts: number;
+  mean_mastery_probability: number;
+  min_mastery_probability: number;
+  max_mastery_probability: number;
+}
+
+export interface OverviewMastery {
+  model_version: string | null;
+  assessed_concepts: number;
+  total_evidence: number;
+  distribution: MasteryDistributionBucket[];
+  strong_topics: TopicMasterySummary[];
+  attention_topics: TopicMasterySummary[];
+  provisional: boolean;
+  note: string;
+}
+
+export interface ActivityItem {
+  kind: string;
+  id: string;
+  title: string;
+  detail: string | null;
+  occurred_at: string;
+  href: string | null;
+}
+
+/** `GET /v1/overview` — real aggregates, no synthetic history. */
+export interface Overview {
+  metrics: OverviewMetrics;
+  mastery: OverviewMastery;
+  recent_activity: ActivityItem[];
+  generated_at: string;
 }
 
 /** `SourceSummaryResponse` — recorded provenance only, never inferred. */

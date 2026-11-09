@@ -1,21 +1,21 @@
 /**
- * Overview dashboard.
+ * Overview — learning and knowledge intelligence.
  *
- * Every number shown here comes from a real API response (`Page.total` from
- * `GET /v1/documents`, and per-document statuses). No metric is estimated,
- * interpolated, or hard-coded; when a value is unavailable it is omitted
- * entirely rather than filled with a placeholder.
+ * Every value on this page comes from `GET /v1/overview`, which aggregates rows
+ * the caller may read. There is no simulated trend: the activity card lists
+ * persisted events only. Mastery is labelled provisional and uncalibrated, and
+ * an account with no evidence gets an explicit empty state instead of a
+ * placeholder chart.
  */
 
-import { useMemo, type ReactNode } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
 import {
-  ArrowRight,
   BrainCircuit,
   CalendarClock,
   CheckCircle2,
-  FileUp,
   FileStack,
+  FileUp,
   Layers,
   PenLine,
   RefreshCw,
@@ -25,19 +25,25 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/auth/AuthContext";
 import { useAsyncData } from "@/hooks/useAsyncData";
-import { ProcessingPill, SegmentationPill, processingInfo } from "@/components/status";
-import { Button, Card, EmptyState, ErrorState, SkeletonRows, Stat } from "@/components/ui";
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  ErrorState,
+  SkeletonRows,
+  Stat,
+  type BadgeTone,
+} from "@/components/ui";
+import { humanizeState } from "@/components/graphPresentation";
 import * as api from "@/services/api";
-import { useSegmentationStatuses } from "@/hooks/useSegmentationStatuses";
-import type { SourceDocument } from "@/types/api";
-
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "—";
-  const units = ["B", "KB", "MB", "GB"];
-  const index = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
-  const value = bytes / Math.pow(1024, index);
-  return `${value >= 10 || index === 0 ? Math.round(value) : value.toFixed(1)} ${units[index]}`;
-}
+import type {
+  ActivityItem,
+  MasteryDistributionBucket,
+  OverviewMetrics,
+  TopicMasterySummary,
+} from "@/types/api";
 
 function formatDateTime(value: string): string {
   const date = new Date(value);
@@ -50,169 +56,263 @@ function formatDateTime(value: string): string {
   });
 }
 
-const WORKFLOW = [
-  {
-    icon: <FileUp />,
-    title: "Source material",
-    desc: "Upload a PDF or image. It is stored privately and never served as a public link.",
-  },
-  {
-    icon: <ScanText />,
-    title: "Extracted text",
-    desc: "Pages are prepared, then recognized into line-level regions with model provenance.",
-  },
-  {
-    icon: <Layers />,
-    title: "Structured segments",
-    desc: "Rules group regions into question and answer candidates with page-local evidence.",
-  },
-  {
-    icon: <PenLine />,
-    title: "Human review",
-    desc: "A reviewer confirms or corrects each segment; the correction is preserved.",
-  },
-];
+function stateTone(state: string): BadgeTone {
+  switch (state) {
+    case "demonstrated":
+    case "retained":
+      return "success";
+    case "learning":
+      return "info";
+    case "failing":
+    case "at_risk":
+      return "danger";
+    case "requires_reassessment":
+    case "insufficient_evidence":
+      return "warning";
+    default:
+      return "neutral";
+  }
+}
+
+function stateColor(state: string): string {
+  switch (state) {
+    case "demonstrated":
+    case "retained":
+      return "var(--success)";
+    case "learning":
+      return "var(--info)";
+    case "failing":
+    case "at_risk":
+      return "var(--danger)";
+    case "requires_reassessment":
+    case "insufficient_evidence":
+      return "var(--warning)";
+    default:
+      return "var(--text-muted)";
+  }
+}
+
+function MasteryBars({ distribution }: { distribution: MasteryDistributionBucket[] }) {
+  const total = distribution.reduce((sum, bucket) => sum + bucket.count, 0);
+  return (
+    <div
+      className="bar-chart"
+      role="list"
+      aria-label="Provisional mastery distribution"
+    >
+      {distribution.map((bucket) => {
+        const percent = total > 0 ? (bucket.count / total) * 100 : 0;
+        return (
+          <div className="bar-chart__row" role="listitem" key={bucket.state}>
+            <span className="bar-chart__label">
+              <Badge tone={stateTone(bucket.state)}>
+                {humanizeState(bucket.state)}
+              </Badge>
+            </span>
+            <span className="bar-chart__track">
+              <span
+                className="bar-chart__fill"
+                style={{ width: `${percent}%`, background: stateColor(bucket.state) }}
+                role="img"
+                aria-label={`${bucket.count} of ${total} estimates are ${humanizeState(
+                  bucket.state,
+                )}`}
+                title={`${bucket.count} of ${total} estimates`}
+              />
+            </span>
+            <span className="bar-chart__value">
+              {bucket.count}
+              <span className="text-xs text-muted"> ({Math.round(percent)}%)</span>
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function TopicBars({
+  topics,
+  tone,
+}: {
+  topics: TopicMasterySummary[];
+  tone: "success" | "danger";
+}) {
+  return (
+    <ul className="topic-bars">
+      {topics.map((topic) => {
+        const percent = Math.round(topic.mean_mastery_probability * 100);
+        return (
+          <li key={topic.topic_id}>
+            <div className="topic-bars__head">
+              <Link to={`/knowledge/${encodeURIComponent(topic.topic_id)}`}>
+                {topic.topic_name}
+              </Link>
+              <span className="text-xs text-muted">
+                {percent}% mean · {topic.assessed_concepts} assessed concept
+                {topic.assessed_concepts === 1 ? "" : "s"}
+              </span>
+            </div>
+            <span className="bar-chart__track">
+              <span
+                className="bar-chart__fill"
+                style={{
+                  width: `${percent}%`,
+                  background: tone === "success" ? "var(--success)" : "var(--danger)",
+                }}
+                role="img"
+                aria-label={`${topic.topic_name}: ${percent}% mean provisional mastery`}
+                title={`Range ${Math.round(topic.min_mastery_probability * 100)}–${Math.round(
+                  topic.max_mastery_probability * 100,
+                )}%`}
+              />
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+const ACTIVITY_ICON: Record<string, ReactNode> = {
+  assessment: <BrainCircuit />,
+  review: <CalendarClock />,
+  document: <FileStack />,
+};
+
+function ActivityRow({ item }: { item: ActivityItem }) {
+  const body = (
+    <>
+      <span className="activity-row__icon" aria-hidden="true">
+        {ACTIVITY_ICON[item.kind] ?? <FileStack />}
+      </span>
+      <span className="grow">
+        <span className="activity-row__title">{item.title}</span>
+        <span className="activity-row__meta">
+          {item.detail ? `${item.detail} · ` : ""}
+          {formatDateTime(item.occurred_at)}
+        </span>
+      </span>
+    </>
+  );
+  return (
+    <li className="activity-row">
+      {item.href ? (
+        <Link to={item.href} className="activity-row__link">
+          {body}
+        </Link>
+      ) : (
+        <span className="activity-row__link">{body}</span>
+      )}
+    </li>
+  );
+}
 
 export function OverviewPage() {
   const { user } = useAuth();
-  const navigate = useNavigate();
+  const overview = useAsyncData((signal) => api.getOverview(signal), []);
 
-  const documents = useAsyncData(
-    (signal) => api.listDocuments({ limit: 6, offset: 0 }, signal),
-    [],
-  );
+  const metrics: OverviewMetrics | null = overview.data?.metrics ?? null;
+  const mastery = overview.data?.mastery ?? null;
+  const activity = overview.data?.recent_activity ?? [];
 
-  const items = useMemo(() => documents.data?.items ?? [], [documents.data]);
-  const ids = useMemo(() => items.map((doc) => doc.id), [items]);
-  const segmentation = useSegmentationStatuses(ids);
-
-  const inFlight = items.filter((doc) => {
-    const info = processingInfo(doc.processing_state);
-    return info.active;
-  }).length;
-
-  const failed = items.filter((doc) => doc.processing_state === "failed").length;
-
-  // Due reviews are real server data; they are the one action that is not
-  // about documents at all, so the page asks for the list directly.
-  const dueReviews = useAsyncData((signal) => api.listDueReviews(signal), []);
-
-  /**
-   * Next actions are *derived from recorded state only*: each entry names a
-   * condition the server actually reported. When nothing needs doing the card
-   * says so instead of inventing work.
-   */
-  const actions = useMemo(() => {
-    const total = documents.data?.total ?? 0;
-    const readyForOcr = items.filter((d) => d.processing_state === "preprocessed");
-    const needsReview = items.filter((d) => d.processing_state === "review_required");
-    const failedDocs = items.filter((d) => d.processing_state === "failed");
-    const awaitingSegmentation = items.filter(
-      (d) =>
-        d.processing_state === "completed" &&
-        segmentation.statuses[d.id]?.segmentation_status !== "completed" &&
-        segmentation.statuses[d.id]?.segmentation_status !== "failed",
-    );
-    const due = dueReviews.data?.length ?? 0;
-
+  const actions = (() => {
+    if (!metrics) return [];
     const list: Array<{
       key: string;
       icon: ReactNode;
       title: string;
       detail: string;
-      to?: string;
+      to: string;
       cta: string;
       tone?: "primary" | "secondary";
     }> = [];
 
-    if (total === 0) {
+    if (metrics.documents_total === 0) {
       list.push({
         key: "upload",
         icon: <Upload />,
         title: "Upload your first document",
         detail:
-          "Nothing is stored publicly: the file goes to private storage and only authorized API paths can read it back.",
+          "Files are stored privately. Recognition and segmentation produce observed structure, not verified truth.",
         to: "/documents?upload=1",
         cta: "Upload",
         tone: "primary",
       });
-      return list;
     }
-
-    if (inFlight > 0) {
-      list.push({
-        key: "inflight",
-        icon: <RefreshCw />,
-        title: `${inFlight} document${inFlight === 1 ? " is" : "s are"} processing`,
-        detail:
-          "Preprocessing and recognition run as queued jobs; the stages update themselves on the document page.",
-        to: "/documents?filter=active",
-        cta: "Watch progress",
-      });
-    }
-    if (failedDocs.length > 0) {
-      list.push({
-        key: "failed",
-        icon: <TriangleAlert />,
-        title: `${failedDocs.length} document${failedDocs.length === 1 ? "" : "s"} stopped with an error`,
-        detail: "Failed documents keep their partial results and can be retried or deleted.",
-        to: "/documents?filter=failed",
-        cta: "Review failures",
-        tone: "primary",
-      });
-    }
-    if (needsReview.length > 0) {
+    if (metrics.documents_needing_review > 0) {
       list.push({
         key: "review",
         icon: <PenLine />,
-        title: `${needsReview.length} document${needsReview.length === 1 ? "" : "s"} waiting for human review`,
+        title: `${metrics.documents_needing_review} document${
+          metrics.documents_needing_review === 1 ? "" : "s"
+        } waiting for human review`,
         detail: "Recognition finished but flagged output a person should confirm or correct.",
         to: "/documents?filter=review",
         cta: "Open the queue",
         tone: "primary",
       });
     }
-    if (readyForOcr.length > 0) {
+    if (metrics.documents_processing > 0) {
       list.push({
-        key: "ocr",
-        icon: <ScanText />,
-        title: `${readyForOcr.length} document${readyForOcr.length === 1 ? "" : "s"} prepared but not yet recognized`,
-        detail:
-          "Page images exist; text recognition has not run. Running it produces observed content, not verified truth.",
-        to: "/documents?filter=processed",
-        cta: "Prepare recognition",
+        key: "processing",
+        icon: <RefreshCw />,
+        title: `${metrics.documents_processing} document${
+          metrics.documents_processing === 1 ? " is" : "s are"
+        } processing`,
+        detail: "Queued and active stages update themselves on the document page.",
+        to: "/documents?filter=active",
+        cta: "Watch progress",
       });
     }
-    if (awaitingSegmentation.length > 0) {
-      list.push({
-        key: "segment",
-        icon: <Layers />,
-        title: `${awaitingSegmentation.length} recognized document${awaitingSegmentation.length === 1 ? "" : "s"} without segments`,
-        detail:
-          "Segmentation groups recognized lines into question and answer candidates — inferred structure a reviewer confirms.",
-        to: "/documents?filter=processed",
-        cta: "Review candidates",
-      });
-    }
-    if (due > 0) {
+    if (metrics.retention_due > 0) {
       list.push({
         key: "reviews",
         icon: <CalendarClock />,
-        title: `${due} retention review${due === 1 ? "" : "s"} due`,
+        title: `${metrics.retention_due} retention review${
+          metrics.retention_due === 1 ? "" : "s"
+        } due`,
         detail: "Scheduled by the spaced-repetition service from your recorded study history.",
         to: "/retention",
         cta: "Open retention",
+        tone: "primary",
       });
     }
-
+    if (metrics.topics_needing_attention > 0) {
+      list.push({
+        key: "attention",
+        icon: <TriangleAlert />,
+        title: `${metrics.topics_needing_attention} topic${
+          metrics.topics_needing_attention === 1 ? "" : "s"
+        } with provisional mastery below 60%`,
+        detail:
+          "These are BKT study signals, not grades. Open the graph to inspect the concepts and their evidence.",
+        to: "/knowledge",
+        cta: "Explore graph",
+      });
+    }
+    if (metrics.documents_total > 0 && metrics.documents_processed === 0) {
+      list.push({
+        key: "process",
+        icon: <ScanText />,
+        title: "No document has finished processing yet",
+        detail: "Open the library to start or retry recognition and segmentation.",
+        to: "/documents",
+        cta: "Open documents",
+      });
+    }
+    if (metrics.questions_total > 0 && metrics.assessments_completed === 0) {
+      list.push({
+        key: "assess",
+        icon: <BrainCircuit />,
+        title: "Questions are available but no assessment is completed",
+        detail: "Browse the question catalogue and submit an attempt to build evidence.",
+        to: "/questions",
+        cta: "Browse questions",
+      });
+    }
     return list;
-  }, [
-    documents.data?.total,
-    items,
-    inFlight,
-    segmentation.statuses,
-    dueReviews.data,
-  ]);
+  })();
 
   return (
     <>
@@ -220,12 +320,14 @@ export function OverviewPage() {
         <div className="page-head__title">
           <span className="page-head__eyebrow">Workspace</span>
           <h1>
-            {user?.display_name ? `Welcome back, ${user.display_name.split(" ")[0]}` : "Welcome to Unmist"}
+            {user?.display_name
+              ? `Welcome back, ${user.display_name.split(" ")[0]}`
+              : "Welcome to Unmist"}
           </h1>
           <p className="page-head__desc">
-            Unmist links what you learn to the evidence behind it: upload source material,
-            read the recognized text, review the extracted question and answer structure, and
-            keep every claim traceable to a page.
+            A real-data view of your documents, knowledge, assessment evidence and
+            retention work. Mastery is shown as a provisional estimate, never as a
+            validated competence score.
           </p>
         </div>
         <div className="page-head__actions">
@@ -242,136 +344,164 @@ export function OverviewPage() {
         </div>
       </div>
 
-      {documents.error ? (
-        <ErrorState error={documents.error} onRetry={documents.reload} />
-      ) : (
+      {overview.initialLoading ? (
+        <div className="card card--pad">
+          <SkeletonRows rows={6} />
+        </div>
+      ) : overview.error ? (
+        <div className="card card--pad">
+          <ErrorState error={overview.error} onRetry={overview.reload} />
+        </div>
+      ) : metrics ? (
         <>
-          <div className="grid grid--4" style={{ marginBottom: "var(--space-6)" }}>
+          <div className="grid grid--3" style={{ marginBottom: "var(--space-6)" }}>
             <Stat
               label="Documents"
               icon={<FileStack />}
-              value={documents.initialLoading ? "—" : documents.data?.total ?? 0}
-              note="From GET /v1/documents"
+              value={metrics.documents_total}
+              note="Owned by you in this scope"
             />
             <Stat
-              label="Active now"
+              label="Processed"
+              icon={<CheckCircle2 />}
+              value={metrics.documents_processed}
+              note="Reached the completed state"
+            />
+            <Stat
+              label="In processing"
               icon={<RefreshCw />}
-              value={documents.initialLoading ? "—" : inFlight}
-              note="Among the 6 most recent"
+              value={metrics.documents_processing}
+              note="Queued, preprocessing or recognizing"
             />
             <Stat
-              label="Needs attention"
+              label="Awaiting review"
               icon={<PenLine />}
-              value={documents.initialLoading ? "—" : failed}
-              note="Failed, among the 6 most recent"
+              value={metrics.documents_needing_review}
+              note="Flagged for human confirmation"
             />
             <Stat
-              label="Segmented"
+              label="Knowledge topics"
               icon={<Layers />}
-              value={
-                documents.initialLoading
-                  ? "—"
-                  : items.filter((d) => segmentation.statuses[d.id]?.segmentation_status === "completed")
-                      .length
-              }
-              note="Counted on this page only"
+              value={metrics.topics_total}
+              note="Topics you may read"
+            />
+            <Stat
+              label="Questions"
+              icon={<BrainCircuit />}
+              value={metrics.questions_total}
+              note="Catalogue entries in visible topics"
+            />
+            <Stat
+              label="Assessments completed"
+              icon={<CheckCircle2 />}
+              value={metrics.assessments_completed}
+              note="Graded attempts in your history"
+            />
+            <Stat
+              label="Retention due"
+              icon={<CalendarClock />}
+              value={metrics.retention_due}
+              note="Scheduled reviews due now"
+            />
+            <Stat
+              label="Topics needing attention"
+              icon={<TriangleAlert />}
+              value={metrics.topics_needing_attention}
+              note="Mean provisional mastery below 60%"
             />
           </div>
 
-          <div className="grid grid--2" style={{ gridTemplateColumns: "1.6fr 1fr" }}>
-            <Card
-              title="Recent documents"
-              icon={<FileStack />}
-              action={
-                items.length > 0 ? (
-                  <Link to="/documents">
-                    <Button variant="ghost" size="sm" icon={<ArrowRight />}>
-                      View all
-                    </Button>
-                  </Link>
-                ) : undefined
-              }
-              pad={false}
-            >
-              {documents.initialLoading ? (
-                <SkeletonRows rows={4} />
-              ) : items.length === 0 ? (
-                <EmptyState
-                  icon={<Upload />}
-                  title="No documents yet"
-                  description="Upload your first PDF or image to see preprocessing, recognition, and segmentation happen step by step."
-                  action={
-                    <Link to="/documents?upload=1">
-                      <Button variant="primary" icon={<Upload />}>
-                        Upload document
-                      </Button>
-                    </Link>
-                  }
-                />
-              ) : (
-                <ul>
-                  {items.map((doc) => (
-                    <DocumentRow
-                      key={doc.id}
-                      document={doc}
-                      segmentStatus={segmentation.statuses[doc.id]?.segmentation_status ?? null}
-                      onOpen={() => navigate(`/documents/${doc.id}`)}
-                    />
-                  ))}
-                </ul>
-              )}
-            </Card>
-
+          <div className="grid grid--2" style={{ gridTemplateColumns: "1.4fr 1fr" }}>
             <div className="stack gap-5">
-              <Card title="How Unmist works" icon={<BrainCircuit />}>
-                <div className="stack gap-3">
-                  {WORKFLOW.map((step, index) => (
-                    <div className="row gap-3" key={step.title} style={{ alignItems: "flex-start" }}>
-                      <span className="flow__num" style={{ marginBottom: 0, flex: "none" }}>
-                        {index + 1}
-                      </span>
-                      <div style={{ minWidth: 0 }}>
-                        <div className="flow__title">{step.title}</div>
-                        <div className="flow__desc">{step.desc}</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+              <Card
+                title="Mastery distribution"
+                icon={<BrainCircuit />}
+                action={
+                  mastery && mastery.assessed_concepts > 0 ? (
+                    <Badge tone="warning">Provisional · uncalibrated</Badge>
+                  ) : undefined
+                }
+              >
+                {!mastery || mastery.distribution.length === 0 ? (
+                  <EmptyState
+                    icon={<BrainCircuit />}
+                    title="No mastery estimates yet"
+                    description="Estimates appear after graded assessment evidence is recorded. Nothing is inferred from an empty account."
+                    action={
+                      <Link to="/questions">
+                        <Button variant="secondary" icon={<BrainCircuit />}>
+                          Browse questions
+                        </Button>
+                      </Link>
+                    }
+                  />
+                ) : (
+                  <div className="stack gap-4">
+                    <MasteryBars distribution={mastery.distribution} />
+                    <p className="text-xs text-muted" style={{ margin: 0 }}>
+                      {mastery.assessed_concepts} assessed concept
+                      {mastery.assessed_concepts === 1 ? "" : "s"} ·{" "}
+                      {mastery.total_evidence} evidence point
+                      {mastery.total_evidence === 1 ? "" : "s"}
+                      {mastery.model_version
+                        ? ` · model ${mastery.model_version}`
+                        : ""}
+                    </p>
+                    <Alert tone="warning" title="What this chart is not">
+                      {mastery.note}
+                    </Alert>
+                  </div>
+                )}
               </Card>
 
+              <Card title="Recent activity" icon={<CalendarClock />}>
+                {activity.length === 0 ? (
+                  <EmptyState
+                    icon={<CalendarClock />}
+                    title="No recorded activity yet"
+                    description="Assessments, retention reviews and document uploads appear here once the server has persisted them. No trend is simulated."
+                  />
+                ) : (
+                  <ul className="activity-list">
+                    {activity.map((item) => (
+                      <ActivityRow item={item} key={`${item.kind}-${item.id}`} />
+                    ))}
+                  </ul>
+                )}
+              </Card>
+            </div>
+
+            <div className="stack gap-5">
               <Card
                 title="Next actions"
                 icon={<CheckCircle2 />}
                 footer={
                   <span className="text-xs text-muted">
-                    {items.length === 0
-                      ? "Derived from your document list and due-review list — nothing has been recorded yet, so nothing is suggested."
-                      : `Derived from the ${items.length} most recent document${items.length === 1 ? "" : "s"} plus your due-review list — no prediction, no recommendation beyond recorded state.`}
+                    Derived only from the metrics above. No prediction or
+                    recommendation beyond recorded state.
                   </span>
                 }
               >
-                {documents.initialLoading ? (
-                  <SkeletonRows rows={3} />
-                ) : actions.length === 0 ? (
+                {actions.length === 0 ? (
                   <div className="stack gap-3 text-sm">
                     <p>
-                      <strong>Nothing is waiting on you.</strong> Every loaded document is in a
-                      settled state and no reviews are due.
+                      <strong>Nothing is waiting on you.</strong> No document,
+                      assessment or retention item needs action in this scope.
                     </p>
-                    <p className="text-secondary">
-                      New work appears here the moment the server records it — a failed run, a
-                      document ready for recognition, or a scheduled review.
-                    </p>
-                    <Link to="/learntrace">
+                    <Link to="/knowledge">
                       <Button variant="secondary" size="sm" icon={<BrainCircuit />}>
-                        Run a prerequisite diagnosis
+                        Explore the knowledge graph
                       </Button>
                     </Link>
                   </div>
                 ) : (
                   <ol className="stack gap-4">
                     {actions.map((action, index) => (
-                      <li key={action.key} className="row gap-3" style={{ alignItems: "flex-start" }}>
+                      <li
+                        key={action.key}
+                        className="row gap-3"
+                        style={{ alignItems: "flex-start" }}
+                      >
                         <span className="flow__num" style={{ marginBottom: 0, flex: "none" }}>
                           {index + 1}
                         </span>
@@ -379,7 +509,7 @@ export function OverviewPage() {
                           <div className="flow__title">{action.title}</div>
                           <div className="flow__desc">{action.detail}</div>
                         </div>
-                        <Link to={action.to ?? "/documents"} style={{ flex: "none" }}>
+                        <Link to={action.to} style={{ flex: "none" }}>
                           <Button
                             size="sm"
                             variant={action.tone === "primary" ? "primary" : "secondary"}
@@ -392,62 +522,45 @@ export function OverviewPage() {
                   </ol>
                 )}
               </Card>
+
+              <Card title="Strong topics" icon={<CheckCircle2 />}>
+                {!mastery || mastery.strong_topics.length === 0 ? (
+                  <p className="text-sm text-muted" style={{ margin: 0 }}>
+                    No topic has a mean provisional mastery at or above 85% yet.
+                  </p>
+                ) : (
+                  <TopicBars topics={mastery.strong_topics} tone="success" />
+                )}
+              </Card>
+
+              <Card title="Topics needing attention" icon={<TriangleAlert />}>
+                {!mastery || mastery.attention_topics.length === 0 ? (
+                  <p className="text-sm text-muted" style={{ margin: 0 }}>
+                    No assessed topic has a mean provisional mastery below 60%.
+                  </p>
+                ) : (
+                  <TopicBars topics={mastery.attention_topics} tone="danger" />
+                )}
+              </Card>
             </div>
           </div>
         </>
+      ) : (
+        <div className="card card--pad">
+          <EmptyState
+            icon={<FileUp />}
+            title="No overview data"
+            description="The server returned no aggregate data for this account."
+            action={
+              <Link to="/documents?upload=1">
+                <Button variant="primary" icon={<Upload />}>
+                  Upload a document
+                </Button>
+              </Link>
+            }
+          />
+        </div>
       )}
     </>
-  );
-}
-
-function DocumentRow({
-  document,
-  segmentStatus,
-  onOpen,
-}: {
-  document: SourceDocument;
-  segmentStatus: string | null;
-  onOpen: () => void;
-}) {
-  return (
-    <li className="doc-row" onClick={onOpen}>
-      <span className="doc-row__icon" aria-hidden="true">
-        <FileStack />
-      </span>
-      <div className="doc-row__body">
-        <span className="doc-row__title" title={document.original_filename ?? document.id}>
-          {document.original_filename || "Untitled document"}
-        </span>
-        <div className="doc-row__meta">
-          <span>{formatDateTime(document.created_at)}</span>
-          <span aria-hidden="true">·</span>
-          <span>{formatBytes(document.size_bytes)}</span>
-          {document.page_count > 0 && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>
-                {document.page_count} page{document.page_count === 1 ? "" : "s"}
-              </span>
-            </>
-          )}
-        </div>
-      </div>
-      <div className="doc-row__badges">
-        <ProcessingPill state={document.processing_state} />
-        <SegmentationPill status={segmentStatus} />
-      </div>
-      <div className="doc-row__actions">
-        <Button
-          size="sm"
-          variant="secondary"
-          onClick={(event) => {
-            event.stopPropagation();
-            onOpen();
-          }}
-        >
-          Open
-        </Button>
-      </div>
-    </li>
   );
 }

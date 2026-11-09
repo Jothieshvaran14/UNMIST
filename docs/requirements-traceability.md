@@ -193,6 +193,16 @@ production-readiness gap report. Two verified cross-tenant defects were fixed.
 | R-I5 | Configuration is validated; unsafe values refuse startup | `config.py` | config tests | Working |
 | R-I6 | Automated checks run in CI (lint, types, migration verify, tests) | `.github/workflows/ci.yml` | CI workflow | Working |
 
+## J. Phase E workspace (Batch B)
+
+| ID | Requirement | Implemented by | Verified by | Status |
+| --- | --- | --- | --- | --- |
+| R-J1 | Stored graph nodes and edges are readable through a bounded, read-only endpoint scoped to visible topics | `api/v1/graph.py`, `services/knowledge/graph_view.py` | `test_graph_and_overview.py` | Working |
+| R-J2 | Relationship status, confidence and evidence are exposed unchanged; inferred/unverified edges are never presented as verified | `schemas/graph.py`, `KnowledgeGraphCanvas.tsx`, `KnowledgePage.tsx` | `test_graph_and_overview.py`, `KnowledgePage.test.tsx` | Working |
+| R-J3 | Overview metrics are computed server-side from owner-, learner- and visible-topic-scoped rows | `api/v1/overview.py`, `services/overview.py` | `test_graph_and_overview.py`, `OverviewPage.test.tsx` | Working |
+| R-J4 | Mastery is labelled provisional/uncalibrated wherever it is displayed | `services/overview.py`, `OverviewPage.tsx`, `KnowledgePage.tsx` | `OverviewPage.test.tsx`, `KnowledgePage.test.tsx` | Working |
+| R-J5 | A user's private profile shows only their own personal topics | `services/profiles/profile.py` (`visible_topic_ids`) | `test_graph_and_overview.py` (regression) | Working |
+
 ---
 
 ## Not implemented (no requirement is claimed as met)
@@ -205,7 +215,7 @@ production-readiness gap report. Two verified cross-tenant defects were fixed.
 | Question/answer segmentation | Implemented (structure-only, Checkpoint E) | Deterministic rules over OCR regions; categorical uncertainty; never alters OCR evidence; **no** accuracy claim — behavior verified on synthetic fixtures only, and no labeled benchmark exists. Does not decide whether an answer is correct (assessment, out of scope). |
 | TrOCR model weights in this environment | Blocked | The ~1.27 GB `model.safetensors` download is egress-blocked, so real TrOCR inference and real-region segmentation remain unverified. Run `scripts/download_trocr_model.py` on a host with HuggingFace CDN access, then the opt-in smoke test. |
 | OCR in the base install | Opt-in extra | Without `ocr` extra, `OCR_PROVIDER=trocr` fails with a permanent `ocr_unavailable` error |
-| Frontend | Implemented (React SPA) | `frontend/`: all primary screens type-check and build. 17 Vitest + Testing Library component tests cover protected routes, catalogue/empty/error states, answer-key redaction, attempt submission and persisted results, document stage attribution, deletion honesty, and segment review; they mock the API client and do not replace backend or browser end-to-end tests. |
+| Frontend | Implemented (React SPA) | `frontend/`: all primary screens type-check and build. 33 Vitest + Testing Library component tests cover protected routes, catalogue/empty/error states, answer-key redaction, attempt submission and persisted results, document stage attribution, deletion honesty, segment review, the Phase E shell, the knowledge-graph workspace (selection, details, filters, empty/failure), and the overview dashboard (metrics, provisional mastery, activity, next actions, empty/failure); they mock the API client and do not replace backend or browser end-to-end tests. |
 | CI security scanning (SAST / secret / dependency scanning) | Implemented | Bandit SAST gates at medium+ (all-severity run informational), gitleaks scans full git history, production `npm audit` gates, `pip-audit` and full `npm audit` are informational; fuzzing and license-policy gates are not configured |
 | Hardened multi-tenant sandbox | Not implemented | Baseline subprocess isolation only |
 | Calibrated mastery model | Not implemented | Fixed defaults, marked `provisional-v1` |

@@ -1167,9 +1167,9 @@ are the generic target, not a claim about this repository.
 -   [x] **§3 Database migration validation** — `alembic upgrade head` then
     `scripts/verify_migration.py` (33 tables: migration schema == ORM
     metadata), in CI and locally; upgrade → downgrade → re-upgrade clean.
--   [x] **§16 Unit and integration tests** — 296 passed, 1 skipped on
-    Python 3.10 / SQLite, reproduced locally and in CI; plus 23 Vitest +
-    Testing Library frontend component tests in 7 files (mocked API client).
+-   [x] **§16 Unit and integration tests** — 307 passed, 1 skipped on
+    Python 3.10 / SQLite, reproduced locally and in CI; plus 33 Vitest +
+    Testing Library frontend component tests in 9 files (mocked API client).
 -   [x] **§16 Authorization and tenant-isolation tests** —
     `test_cross_tenant_authorization.py` plus owner-scoping assertions
     across the document, topic, question and portfolio suites.
@@ -1188,9 +1188,19 @@ are the generic target, not a claim about this repository.
     centralized dark evergreen tokens, dark component surfaces, collapsible
     desktop sidebar with a persisted preference, route-aware breadcrumbs and
     titles, an account menu with Escape/outside-click dismissal, and a
-    responsive drawer. Six new shell tests bring the frontend suite to 23 tests
-    in 7 files; a live authenticated session confirmed the tokens and shell
-    behaviour through the accessibility tree and computed styles.
+    responsive drawer. Six shell tests brought the suite to 23 tests in 7 files
+    at that point (now 33 tests in 9 files); a live authenticated session
+    confirmed the tokens and shell behaviour through the accessibility tree and
+    computed styles.
+-   [x] **§16/§19 Knowledge graph workspace and real-data overview (Phase E
+    Batch B)** — bounded read-only `GET /api/v1/graph` and
+    `GET /api/v1/overview`, server-side visible-topic/owner/learner scoping,
+    explicit relationship status/confidence/evidence semantics, provisional
+    mastery labels, persisted recent activity, honest empty/error states, and
+    an accessible list/table fallback beside the Cytoscape canvas. Eleven new
+    backend tests and ten new frontend tests cover retrieval, bounds, tenant
+    isolation, provenance, aggregates, filters, selection, and empty/failure
+    paths.
 
 ### Partially done (stated limits)
 
@@ -1203,7 +1213,7 @@ are the generic target, not a claim about this repository.
     **no automated E2E suite** and its error paths were verified by manual
     browser runs against a live backend.
 -   [~] **§19 Frontend production quality** — dark evergreen design tokens,
-    typecheck, production build, dependency audit, and 23 Vitest + Testing
+    typecheck, production build, dependency audit, and 33 Vitest + Testing
     Library component tests in CI; no automated accessibility or cross-browser
     suite (manual accessibility-tree and computed-style checks only).
 -   [~] **§9 Authentication** — Argon2id, short-lived access tokens,

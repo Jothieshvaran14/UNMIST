@@ -52,11 +52,11 @@ test suite; real-model scoring is refused unless `--dataset-license` is given.
 
 ## Current state
 
-Last verified full run: **296 passed, 1 skipped** (the opt-in real-model OCR
+Last verified full run: **307 passed, 1 skipped** (the opt-in real-model OCR
 smoke test) on Python 3.10 / SQLite — reproduced locally and in CI.
 
-The frontend suite is **23 tests in 7 files** (Vitest + Testing Library, jsdom)
-and passes in about 20 seconds locally. It is component-level only; see
+The frontend suite is **33 tests in 9 files** (Vitest + Testing Library, jsdom)
+and passes in about 17 seconds locally. It is component-level only; see
 [What is not covered](#what-is-not-covered-honest-gaps).
 
 Test categories, reported separately:
@@ -95,6 +95,7 @@ Test categories, reported separately:
 | `test_documents_segmentation.py` | Checkpoint E: 22 enumerated scenarios — pure segmenter (S01–S15), durable `document.segment` job (S16–S21), API auth/validation/audit (S22) |
 | `test_documents_workflow_e2e.py` | Checkpoint F: the whole document workflow in one continuous scenario over the live stack (upload → preprocess → OCR → segments → review → reprocess → redelivery), plus end-to-end tenant isolation and org scoping |
 | `test_cross_tenant_authorization.py` | Checkpoint F: regression tests for two verified P0 cross-tenant defects (topic listing leak; question/answer-key object authorization) — 9 scenarios |
+| `test_graph_and_overview.py` | Phase E Batch B: bounded `GET /graph` (visible-topic scope, authorized `topic_id`, limit bounds, invalid params, provenance/evidence, empty data), `GET /overview` aggregates (owner/learner/visible-topic scoping, mastery distribution, persisted activity, empty data), and the `/me/profile` personal-topic leak regression |
 
 ### Integration scenario (Checkpoint F)
 
@@ -135,6 +136,35 @@ python -m pytest backend/tests/test_documents_segmentation.py -q
 The fixtures are deliberately synthetic. **They do not establish segmentation
 accuracy on real documents** — there is no labeled benchmark, and the rules are
 documented heuristics, not a document-understanding model.
+
+### Knowledge graph and overview (Phase E Batch B)
+
+`test_graph_and_overview.py` (11 tests) covers the two new read-only endpoints
+and the profile-scoping regression:
+
+- **Graph retrieval** — real stored `Concept`/`ConceptRelationship` rows,
+  visible-topic scope, an authorized `topic_id` filter, limit bounds and invalid
+  parameters, unchanged `status`/`confidence`/evidence, empty data, and
+  cross-tenant isolation (another user's topic returns no nodes and cannot be
+  requested).
+- **Overview aggregates** — document counts are owner-scoped, topics/questions
+  use the visible-topic rule, assessments/retention/mastery are learner-scoped,
+  mastery distribution and strong/attention comparisons are returned with the
+  provisional note, activity contains only persisted events, and a new account
+  produces honest zeros.
+- **Profile leak regression** — a user sees only their own personal topic after
+  `build_profile` was scoped through `visible_topic_ids`.
+
+The frontend tests (`KnowledgePage.test.tsx`, 5; `OverviewPage.test.tsx`, 5)
+mock `@/services/api`. The Cytoscape canvas deliberately skips initialization
+when its container has no measurable size (jsdom), so the graph assertions run
+against the **accessible list/table fallback** that carries the same nodes,
+edges, selection and details. They verify rendering and real counts, selection
+and the details panel (description, evidence, provisional mastery, detail link),
+search/status filtering, empty and failure/retry states; and for the overview,
+real metrics, the provisional disclaimer and distribution, persisted activity
+links, next actions, empty account, and failure/retry. The canvas itself is not
+pixel-tested, and no browser E2E suite exists.
 
 ## Test design principles
 
@@ -225,16 +255,20 @@ constraint inspection above, and the full suite against it.
   an all-severity bandit run informationally, and reports `pip-audit`
   informationally — see [Continuous integration](#continuous-integration).
   Gitleaks scans the full git history. There is no fuzzing in CI.
-- **Frontend tests are component-level only.** 23 Vitest + Testing Library
+- **Frontend tests are component-level only.** 33 Vitest + Testing Library
   tests cover protected-route redirect, question catalogue list/empty/error +
   retry, learner answer-key redaction, attempt creation → submission →
   persisted results, the no-rubric guard, the document stage timeline, deletion
-  honesty (202 vs. 404), segment confirm/correct, and the Phase E shell
-  (active navigation, breadcrumbs, account menu and Escape dismissal, persisted
-  sidebar collapse, mobile drawer). They mock `@/services/api`, so they do
-  **not** exercise the real network, token refresh, or backend authorization.
-  There is no browser end-to-end suite in CI; those flows were verified by the
-  manual live runs recorded in
+  honesty (202 vs. 404), segment confirm/correct, the Phase E shell (active
+  navigation, breadcrumbs, account menu and Escape dismissal, persisted sidebar
+  collapse, mobile drawer), the knowledge-graph workspace (real node/edge
+  counts and relationship semantics, selection/details/evidence, search and
+  status filters, empty state, load failure + retry), and the overview dashboard
+  (real metrics, provisional-mastery disclaimer/distribution, persisted
+  activity links, next actions, new-account empty state, failure + retry). They
+  mock `@/services/api`, so they do **not** exercise the real network, token
+  refresh, or backend authorization. There is no browser end-to-end suite in CI;
+  those flows were verified by the manual live runs recorded in
   [`product/feature-status.md`](product/feature-status.md). The shell was also
   checked once against a live authenticated session through the accessibility
   tree and computed styles; that check is not automated.

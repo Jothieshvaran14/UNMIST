@@ -65,3 +65,56 @@ recorded in [`feature-status.md`](feature-status.md) §5g; the shell is covered 
 6 new component tests (`AppShell.test.tsx`) and was checked once against a live
 authenticated session. Batch A commit `89bfc0abf8f0dff6f2def9f75ef05f471ff83df5`
 passed the full CI workflow (run `42575430632`).
+
+## Batch B gap matrix (knowledge graph + overview)
+
+Audited from `1d2826e30139cc3827ac32aac050dc4aa7ab358d` before Batch B edits.
+
+| Capability | Actual state before Batch B | Batch B decision |
+| --- | --- | --- |
+| Graph nodes | Stored `Concept` rows per topic (`topic_id`, canonical name, definition, aliases, verification) | Return them through a new read-only endpoint |
+| Graph edges | Stored `ConceptRelationship` rows (`from_concept_id`, `to_concept_id`, type, evidence, confidence, status) | Return them; do not synthesise or write |
+| Relationship provenance | `evidence` JSON holds `{passage_id, kind}`; kinds are `text` and `co_occurrence` | Expose evidence and kinds unchanged |
+| Relationship semantics | Deterministic extractor emits `prerequisite_of` (0.3), `part_of` (0.5), `related_to` (0.2); all default `unverified` | Label every edge with status + confidence; never call an unverified edge verified |
+| Graph read API | None. `GET /topics/{id}/graphs` returns version counts only | Add bounded `GET /api/v1/graph` |
+| Graph scope | `visible_topic_ids(viewer_id)` is the canonical topic rule | Reuse it; authorize `topic_id` with `authorize_topic_access` |
+| Mastery per concept | `MasteryEstimate` exists per learner/concept/org | Include the caller's own estimate only; label provisional |
+| Topic detail route | `/knowledge/:topicId` exists and reads real sources/passages | Link graph nodes to it; no new detail screen |
+| Overview aggregates | No aggregate endpoint; current page counts only the six most recent documents | Add `GET /api/v1/overview` with owner/learner/visible-topic scoping |
+| Historical activity | Attempts, review attempts and documents persist timestamps; no fabricated series | Return a bounded recent-activity list, not a synthetic trend |
+| Chart dependency | None installed | Use accessible CSS bars for overview; add one maintained graph library for the canvas |
+| Profile topic leak | `build_profile` queried `Topic.org_id == org_id`; with `org_id=None` this matched every personal topic | Scope through `visible_topic_ids(learner_id)` and add a regression test |
+
+## Batch B implementation record
+
+**Status:** implemented and locally verified; committed and CI-verified (see the
+commit/run recorded in the release report and in `feature-status.md` §5h).
+
+- **Backend:** `api/v1/graph.py`, `api/v1/overview.py`,
+  `services/knowledge/graph_view.py`, `services/overview.py`,
+  `schemas/graph.py`, `schemas/overview.py`. Both routers are registered in
+  `app/main.py`. `services/profiles/profile.py` now scopes personal topics
+  through `visible_topic_ids`.
+- **Graph semantics:** nodes are stored `Concept` rows; edges are stored
+  `ConceptRelationship` rows. Every edge is rule-derived, defaults to
+  `unverified`, and carries the extractor's recorded confidence and
+  `{passage_id, kind}` evidence (`text` vs `co_occurrence`). No edge is
+  synthesized in the API or UI, and there is no graph write endpoint.
+- **Overview semantics:** all counts are computed server-side from rows the
+  caller may read. Mastery is the caller's own provisional
+  `bkt-provisional-v1` estimate and is explicitly labelled uncalibrated.
+  Recent activity is a bounded list of persisted events; no synthetic trend is
+  drawn.
+- **Frontend:** `KnowledgeGraphCanvas.tsx` (Cytoscape, with an accessible
+  list/table fallback and zero-size skip for jsdom), `KnowledgePage.tsx` graph
+  workspace, `OverviewPage.tsx` real-data dashboard, shared presentation helpers
+  in `graphPresentation.ts` so the overview does not pull Cytoscape into the
+  eager bundle, and graph/overview styles.
+- **Tests:** `backend/tests/test_graph_and_overview.py` (11),
+  `frontend/src/pages/KnowledgePage.test.tsx` (5),
+  `frontend/src/pages/OverviewPage.test.tsx` (5). Full suites: backend 307
+  passed / 1 skipped; frontend 33 passed in 9 files.
+- **Stated limits:** the graph response is bounded (client requests 1000 of a
+  2000 maximum); only the topic filter is server-side. Mastery thresholds are
+  product heuristics over an uncalibrated model. The canvas is not pixel-tested
+  and there is still no browser E2E or automated accessibility suite.

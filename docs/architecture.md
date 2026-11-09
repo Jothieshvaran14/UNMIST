@@ -7,11 +7,12 @@ clean seams for later extraction into services.
 ## Layering
 
 ```
-HTTP  →  api/v1/*        (routers: auth, orgs, knowledge, learning, profiles, health)
+HTTP  →  api/v1/*        (routers: auth, orgs, knowledge, graph, overview,
+                           learning, profiles, documents, health)
             ↓             (auth + RBAC dependencies in security/)
        services/*        (business logic; the only place transactions are managed)
             ↓
-       models/*          (SQLAlchemy 2.0 ORM; 27 tables)
+       models/*          (SQLAlchemy 2.0 ORM; 33 tables)
             ↓
        db.py             (engine/session; SQLite dev, PostgreSQL prod)
 ```
@@ -77,6 +78,33 @@ A **durable, DB-backed queue** (no external broker) runs long work out-of-band:
 
 This keeps the HTTP path fast and makes graph builds and document processing
 restartable.
+
+### Read models: knowledge graph and overview (Phase E Batch B)
+
+Two read-only services project existing rows for the SPA. They add no tables and
+no write path.
+
+- `services/knowledge/graph_view.py` builds a bounded `GET /api/v1/graph`
+  projection from stored `Concept` / `ConceptRelationship` rows (not the
+  immutable version snapshot), so every node carries a real concept id that
+  navigates to `/knowledge/:topicId`. Scope is `visible_topic_ids(caller)`; an
+  optional `topic_id` is authorized with `authorize_topic_access`; `limit` is
+  bounded (1–2000, default 500) and `truncated` is reported. Edges expose the
+  recorded `status`, `confidence` and `{passage_id, kind}` evidence unchanged.
+  Every stored edge is rule-derived; `verified` is a recorded human status and
+  the default is `unverified`. The caller's own `MasteryEstimate` is joined per
+  concept and marked provisional.
+- `services/overview.py` computes `GET /api/v1/overview` server-side: documents
+  are owner-scoped (and tenant-scoped when `org_id` is supplied), topics and
+  questions use the visible-topic rule, and assessments, retention and mastery
+  are learner-scoped. Mastery distribution and strong/attention topic
+  comparisons are returned with the `bkt-provisional-v1` disclaimer. Recent
+  activity is a bounded list of persisted events, never a synthetic series.
+
+The SPA renders the graph with one maintained library (`cytoscape`) and always
+provides an accessible list/table fallback from the same data. Overview charts
+are accessible CSS bars rather than a second chart dependency. Neither read
+model changes an existing API contract.
 
 ### Document processing pipeline (Checkpoint C)
 
@@ -300,11 +328,12 @@ supported by the ORM layer but not verified here.
 
 ## What is intentionally out of scope (for now)
 
-Frontend, equation *recognition*, answer reconstruction, grading-of-handwriting,
-a configured LLM, CI/CD, a hardened multi-tenant code sandbox, and PostgreSQL
-validation. (Line-level OCR is implemented — see Checkpoint D — and
+Equation *recognition*, answer reconstruction, grading-of-handwriting, a
+configured LLM, CI/CD deployment, a hardened multi-tenant code sandbox, and
+PostgreSQL validation. (Line-level OCR is implemented — see Checkpoint D — and
 question/answer *structure* segmentation is implemented as a rule baseline —
-see Checkpoint E. Page-layout understanding, formula parsing/solving, and
-judging whether an answer is correct are not.) Each has a fail-loud or
-clearly-marked boundary; see
+see Checkpoint E. The React SPA and the interactive knowledge-graph workspace
+exist; see Checkpoint B/Phase E Batch B. Page-layout understanding, formula
+parsing/solving, graph authoring, and judging whether an answer is correct are
+not implemented.) Each has a fail-loud or clearly-marked boundary; see
 [`docs/product/feature-status.md`](product/feature-status.md).

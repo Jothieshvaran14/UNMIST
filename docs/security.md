@@ -117,6 +117,29 @@ the rule existed and was applied on documents and single-topic reads, but had
 simply not been applied to these routes. The fix moves the decision into the
 service layer so the knowledge and learning routes cannot drift apart again.
 
+### Graph and overview read authorization (Phase E Batch B)
+
+The two new read-only endpoints reuse the canonical rules rather than adding a
+second authorization path:
+
+- **`GET /api/v1/graph`** scopes every query through
+  `graph_service.visible_topic_ids(caller)`. An optional `topic_id` is resolved
+  with `authorize_topic_access` first, so a caller cannot request another user's
+  personal topic or a non-member org topic by guessing an id. The response is
+  bounded (`limit` 1–2000, default 500) and reports `truncated`; there is **no
+  graph write API**. Only the caller's own `MasteryEstimate` rows are joined.
+- **`GET /api/v1/overview`** computes document counts against
+  `SourceDocument.owner_user_id` (plus `org_id` when supplied), topic/question
+  counts through the visible-topic rule, and assessment/retention/mastery
+  counts against the caller's learner id. It returns aggregates only — no
+  document contents, storage keys, or other users' rows.
+- **`/me/profile` regression.** `build_profile` previously filtered
+  `Topic.org_id == org_id`; with `org_id=None` that matched *every* personal
+  topic in the database. It now scopes through
+  `visible_topic_ids(learner_id)`, and `test_graph_and_overview.py` asserts a
+  user sees only their own personal topic. This is the same class of defect as
+  the Checkpoint F topic-listing leak, fixed at the same shared boundary.
+
 ## SSRF defense (retrieval)
 
 Implemented in `services/knowledge/retrieval.py`, tested in

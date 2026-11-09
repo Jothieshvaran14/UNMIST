@@ -837,3 +837,413 @@
 .reading--wide {
   max-width: none;
 }
+
+/* =====================================================================
+   Knowledge graph workspace (Phase E Batch B)
+   A spacious canvas plus a contextual panel. The canvas is decorative
+   for assistive technology; the list/table fallback carries the same
+   data and selection controls.
+   ===================================================================== */
+
+.graph-toolbar {
+  margin-bottom: var(--space-4);
+}
+
+.graph-toolbar__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.graph-search {
+  flex: 1 1 260px;
+  min-width: 220px;
+}
+
+.graph-filter {
+  flex: 0 1 190px;
+}
+
+.graph-filter .select {
+  width: 100%;
+}
+
+.graph-toolbar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.graph-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.graph-summary strong {
+  color: var(--text);
+}
+
+.graph-summary__warning {
+  color: var(--warning);
+}
+
+.graph-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 390px);
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.graph-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.graph-surface {
+  min-height: 640px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background:
+    radial-gradient(circle at 20% 20%, rgba(95, 182, 138, 0.05), transparent 45%),
+    var(--surface-sunken);
+  overflow: hidden;
+}
+
+.graph-surface .state-block {
+  min-height: 600px;
+}
+
+.graph-canvas {
+  width: 100%;
+  height: 640px;
+  touch-action: none;
+}
+
+.graph-canvas__hint {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.graph-fallback {
+  border-top: 1px solid var(--border);
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface);
+}
+
+.graph-fallback summary {
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.graph-fallback summary:hover {
+  color: var(--text);
+}
+
+.graph-fallback__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--space-5);
+  padding-top: var(--space-4);
+}
+
+.graph-fallback__title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.graph-details {
+  position: sticky;
+  top: var(--space-5);
+  min-width: 0;
+}
+
+.graph-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.graph-legend__group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.graph-legend__title {
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 10px;
+}
+
+.graph-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.graph-legend__swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+  background: var(--surface-raised);
+}
+
+.graph-legend__swatch--verified {
+  border-color: var(--success);
+}
+
+.graph-legend__swatch--unverified {
+  border-color: var(--warning);
+}
+
+.graph-legend__swatch--pending {
+  border-color: var(--info);
+}
+
+.graph-legend__swatch--contradicted {
+  border-color: var(--danger);
+}
+
+.graph-legend__line {
+  display: inline-block;
+  width: 22px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--text-muted);
+}
+
+.graph-legend__line--dashed {
+  background: repeating-linear-gradient(
+    90deg,
+    var(--text-muted) 0 4px,
+    transparent 4px 7px
+  );
+}
+
+.graph-relation-list,
+.graph-evidence-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.graph-relation {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+}
+
+.graph-relation__link {
+  display: block;
+  width: 100%;
+  padding: 0;
+  margin: var(--space-1) 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-700);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.graph-relation__link:hover:not(:disabled) {
+  color: var(--accent-800);
+  text-decoration: underline;
+}
+
+.graph-relation__link:disabled {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.graph-evidence-list li {
+  padding: var(--space-1) var(--space-2);
+  border-left: 2px solid var(--evidence-border);
+  background: var(--evidence-soft);
+  color: var(--evidence);
+}
+
+/* --- Overview bars and activity -------------------------------------- */
+
+.bar-chart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.bar-chart__row {
+  display: grid;
+  grid-template-columns: minmax(110px, 150px) minmax(80px, 1fr) minmax(70px, auto);
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.bar-chart__label {
+  min-width: 0;
+}
+
+.bar-chart__track {
+  display: block;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.bar-chart__fill {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  border-radius: var(--radius-pill);
+}
+
+.bar-chart__value {
+  text-align: right;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.topic-bars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.topic-bars__head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.topic-bars__head a {
+  color: var(--text);
+  font-weight: var(--weight-medium);
+}
+
+.activity-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.activity-row {
+  border-bottom: 1px solid var(--border);
+}
+
+.activity-row:last-child {
+  border-bottom: 0;
+}
+
+.activity-row__link {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+a.activity-row__link:hover {
+  background: var(--surface-hover);
+}
+
+.activity-row__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent-500);
+}
+
+.activity-row__icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.activity-row__title {
+  display: block;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+.activity-row__meta {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+@media (max-width: 1100px) {
+  .graph-workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .graph-details {
+    position: static;
+  }
+}
+
+@media (max-width: 720px) {
+  .graph-surface,
+  .graph-canvas {
+    min-height: 420px;
+    height: 420px;
+  }
+
+  .graph-surface .state-block {
+    min-height: 380px;
+  }
+
+  .graph-toolbar__actions {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .bar-chart__row {
+    grid-template-columns: 1fr auto;
+  }
+
+  .bar-chart__track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}

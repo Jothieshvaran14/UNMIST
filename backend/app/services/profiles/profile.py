@@ -11,10 +11,12 @@ from typing import Optional
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
 from ...models.knowledge import Concept, Topic
 from ...models.learning import AssessmentAttempt, Diagnosis, MasteryEstimate
 from ...models.retention import RetentionSchedule
+from ..knowledge.graph_service import visible_topic_ids
 
 
 def build_profile(session: Session, *, learner_id: str, org_id: Optional[str]) -> dict:
@@ -89,9 +91,17 @@ def build_profile(session: Session, *, learner_id: str, org_id: Optional[str]) -
         ).scalars().all()
     )
 
+    # Scope through the same visibility rule as every other topic read. The
+    # previous ``Topic.org_id == org_id`` filter matched every personal topic in
+    # the database when ``org_id`` was omitted, leaking other users' topics.
+    topic_scope: list[ColumnElement[bool]] = [
+        Topic.id.in_(visible_topic_ids(learner_id))
+    ]
+    if org_id is not None:
+        topic_scope.append(Topic.org_id == org_id)
     topics = list(
         session.execute(
-            select(Topic).where(Topic.org_id == org_id).order_by(Topic.created_at.desc())
+            select(Topic).where(*topic_scope).order_by(Topic.created_at.desc())
         ).scalars().all()
     )
 

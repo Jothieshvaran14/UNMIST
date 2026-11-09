@@ -45,6 +45,7 @@ several items there are load-bearing, not decoration.
 | SSRF-safe retrieval | ✅ working | Host allowlist, private-IP blocking, robots.txt, size/redirect/time limits |
 | Deterministic extraction | ✅ working | Sentence/keyword baseline; LLM path fails loudly when unconfigured |
 | Knowledge graph build & versioning | ✅ working | Immutable published versions, validation, rollback |
+| Knowledge graph workspace | ✅ working | Read-only `GET /graph`; interactive canvas with a list/table fallback; stored edges labelled by status, confidence and evidence; provisional mastery |
 | Durable job queue | ✅ working | DB-backed, idempotent, claim/lease/run semantics |
 | Document upload & preprocessing | ✅ working | Magic-byte validation, image normalization, optional PDF rasterization |
 | Questions, rubrics, grading | ✅ working | Deterministic checks (numeric/exact/contains/regex/code/prose) |
@@ -54,7 +55,8 @@ several items there are load-bearing, not decoration.
 | Portfolios & public profiles | ✅ working | Curated items, public read-only endpoint |
 | Audit log | ✅ working | Append-only events with secret redaction |
 | Migrations | ✅ working | 5 chained revisions, single head, verified against SQLite |
-| Web frontend | ✅ working | React SPA with a dark evergreen design system; 23 Vitest component tests; see below |
+| Web frontend | ✅ working | React SPA with a dark evergreen design system; 33 Vitest component tests; see below |
+| Overview dashboard | ✅ working | `GET /overview`; real owner/learner-scoped counts, provisional mastery distribution, persisted recent activity |
 | OCR / handwriting | ⚠️ provisional | Provider-neutral pipeline implemented; TrOCR is opt-in and **unverified here** |
 | Mastery estimation (BKT) | ⚠️ provisional | Bayesian Knowledge Tracing, **uncalibrated** (`provisional-v1`) |
 | Code sandbox | ⚠️ baseline | Subprocess isolation; **not** a hardened multi-tenant sandbox |
@@ -176,7 +178,10 @@ All routes are mounted under `/api/v1`. Interactive OpenAPI docs are served at
 
 **Knowledge** — `POST /topics`, `GET /topics`, `GET /topics/{id}`,
 `POST /topics/{id}/builds`, `GET /topics/{id}/builds/{build_id}`,
-`GET /topics/{id}/graphs`, `POST /topics/{id}/graphs/rollback`
+`GET /topics/{id}/graphs`, `POST /topics/{id}/graphs/rollback`,
+`GET /graph`
+
+**Overview** — `GET /overview`
 
 **Learning** — `POST /questions`, `GET /questions/{id}`,
 `POST /questions/{id}/rubrics`, `POST /assessments`,
@@ -215,6 +220,41 @@ is in flight), and `POST /documents/{id}/segment` schedules segmentation on its
 own status axis. `DELETE /documents/{id}` begins a one-way, asynchronous purge:
 the document's private storage objects and derived rows are destroyed by the
 `document.purge` job, and only then does it become `deleted`.
+
+### Knowledge graph & overview (Phase E Batch B)
+
+`GET /api/v1/graph` is a bounded, read-only projection of the **stored**
+`Concept` and `ConceptRelationship` rows — not the immutable graph-version
+snapshot, so every node carries a real concept id that can navigate to
+`/knowledge/:topicId`. It accepts an optional `topic_id` (authorized with the
+same `authorize_topic_access` rule as every other topic read) and a bounded
+`limit` (1–2000, default 500). Scope is always `visible_topic_ids(caller)`;
+there is no graph write API.
+
+Relationship semantics are explicit:
+
+- Every stored edge is **rule-derived** by the deterministic extractor. The
+  default status is `unverified`; `verified` means a human confirmed it.
+- `confidence` is the extractor's recorded value (for example
+  `prerequisite_of` 0.3, `part_of` 0.5, `related_to` 0.2), not a calibrated
+  probability.
+- `evidence` records `{passage_id, kind}`; `kind` is `text` (explicit wording) or
+  `co_occurrence` (inferred from proximity). The UI distinguishes these and never
+  presents an inferred or unverified edge as verified.
+- Mastery is the caller's own provisional BKT estimate (`bkt-provisional-v1`),
+  joined per concept; it is labelled provisional and uncalibrated.
+
+The canvas uses one maintained library (`cytoscape`) and always renders an
+accessible list/table fallback from the same data. Search, relationship-type,
+review-status and mastery filters run on the bounded response; only the topic
+filter is server-side.
+
+`GET /api/v1/overview` computes aggregates server-side: documents are
+owner-scoped (and tenant-scoped when `org_id` is supplied), topics and questions
+follow the visible-topic rule, and assessments, retention and mastery are
+learner-scoped. Mastery distribution and strong/attention topic comparisons are
+explicitly provisional. Recent activity is a bounded list of persisted events,
+not a synthetic trend, and next actions link only to existing routes.
 
 ---
 
@@ -401,7 +441,7 @@ $env:PYTHONPATH="backend"
 python -m pytest backend/tests -q
 ```
 
-Last verified run on Python 3.10 / SQLite: **296 passed, 1 skipped** (~131s),
+Last verified run on Python 3.10 / SQLite: **307 passed, 1 skipped** (~186s),
 and the same result on Linux + Python 3.10 inside a container that emulates the
 CI steps end to end. The single skip is `test_documents_ocr_smoke.py`, an
 opt-in real-model test gated behind `UNMIST_OCR_SMOKE=1` and
@@ -423,14 +463,18 @@ requests:
 
 **Known testing gaps:**
 
-- **Frontend tests are component-level only.** 23 Vitest + Testing Library
+- **Frontend tests are component-level only.** 33 Vitest + Testing Library
   tests cover route protection, catalogue empty/error/retry, answer-key
   redaction, attempt submission and persisted results, document stage
-  attribution, deletion honesty, segment review, and the Phase E shell
+  attribution, deletion honesty, segment review, the Phase E shell
   (navigation state, breadcrumbs, account menu, collapse persistence, mobile
-  drawer). They mock the API client; there is no browser end-to-end suite in CI,
-  so real auth refresh, network failure modes, and cross-tenant behaviour remain
-  covered by backend tests and manual live runs only.
+  drawer), the knowledge-graph workspace (rendering, selection/details,
+  search/status filters, empty and failure states), and the overview dashboard
+  (real metrics, provisional-mastery labelling, persisted activity, next
+  actions, empty and failure states). They mock the API client; there is no
+  browser end-to-end suite in CI, so real auth refresh, network failure modes,
+  and cross-tenant behaviour remain covered by backend tests and manual live
+  runs only.
 - **No fuzz testing** in CI. SAST (bandit medium+ gate) and a full-history
   secret scan (gitleaks) now run, alongside the dependency audits.
 - **PostgreSQL is untested** in this environment — only SQLite has been run.
@@ -497,11 +541,14 @@ These are real and deliberately visible:
 1. **Document deletion has no retention schedule.** `DELETE /documents/{id}`
    purges a document immediately (storage + derived rows + tombstone);
    `Org.data_retention_days` is stored but not enforced.
-2. **No question-catalogue listing endpoint**, so the UI offers no "start
-   assessment" action.
+2. **Question authoring has no UI.** The API supports `POST /questions` and
+   rubric authoring, but the SPA has no authoring screen yet.
 3. **Retention schedules cannot be mutated** via the API.
-4. **Graph nodes/edges are not exposed** — only concept and relationship
-   *counts*, so the Knowledge Map draws no graph.
+4. **Graph relationships are read-only and rule-derived.** `GET /graph` exposes
+   stored concepts and relationships, but there is no graph write/authoring API,
+   and every stored edge is produced by the deterministic extractor. `verified`
+   is a recorded human status; the default is `unverified`. The UI never presents
+   an inferred or unverified edge as a fact.
 5. **No account rename, delete, or data export.**
 6. **No server-side document search** — filtering runs over loaded records.
 7. **TrOCR inference is unverified** — weights were not obtainable in this
@@ -512,7 +559,7 @@ These are real and deliberately visible:
 10. **Segmentation accuracy on real documents is unestablished** — heuristic
     rules, no labeled benchmark.
 11. **PostgreSQL unvalidated**; **backup/restore not implemented**.
-12. **Frontend tests are component-level only** — 17 Vitest tests cover the main
+12. **Frontend tests are component-level only** — 33 Vitest tests cover the main
     UI state paths with a mocked API client; there is no browser end-to-end
     suite in CI.
 13. **Live recognition in this environment was exercised with the sanctioned
