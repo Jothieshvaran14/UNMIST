@@ -8,12 +8,41 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from ...errors import AuthorizationError
-from ...models.knowledge import LearningObjective
+from ...models.knowledge import LearningObjective, Topic
 from ...models.learning import AssessmentAttempt, Question
 from ...security.dependencies import get_membership
 from ...security.rbac import role_at_least
 from ..learning import mastery as mastery_service
 from ..retention import scheduling as retention_service
+
+
+def is_topic_author(session: Session, *, topic: Topic, user) -> bool:
+    """Whether ``user`` may author/review assessments for ``topic``.
+
+    This is the write-side counterpart of the read-side topic visibility rule:
+
+      * a personal topic is authored by its creator;
+      * an organization topic is authored by faculty/admin/owner members.
+
+    It deliberately does not require an organization context for a personal
+    topic, so an individual author can create and edit their own questions
+    without first creating an organization.
+    """
+    if getattr(user, "is_superuser", False):
+        return True
+    if topic.org_id is None:
+        return topic.created_by == user.id
+    membership = get_membership(session, user.id, topic.org_id)
+    return membership is not None and role_at_least(membership.role, "faculty")
+
+
+def authorize_topic_author(session: Session, *, topic: Topic, user) -> None:
+    """Raise 403 unless ``user`` may author/review assessments for ``topic``."""
+    if not is_topic_author(session, topic=topic, user=user):
+        raise AuthorizationError(
+            "Authoring and reviewing assessments requires the 'faculty' role "
+            "or higher in the topic's organization"
+        )
 
 
 def authorize_author(

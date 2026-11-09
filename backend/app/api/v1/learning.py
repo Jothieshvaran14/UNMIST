@@ -5,11 +5,13 @@ from __future__ import annotations
 from typing import Optional
 
 from fastapi import APIRouter, Depends
+from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ...db import get_db
-from ...errors import AuthorizationError, NotFoundError
-from ...models.knowledge import LearningObjective, Topic
+from ...errors import ConflictError, NotFoundError, ValidationError
+from ...models.knowledge import Topic
 from ...models.learning import (
     AssessmentAttempt,
     CriterionResult,
@@ -30,19 +32,26 @@ from ...schemas.learning import (
     QuestionCreateRequest,
     QuestionResponse,
     QuestionSummaryResponse,
+    QuestionUpdateRequest,
+    ReviewDetailResponse,
+    ReviewQueueItemResponse,
+    ReviewResolveRequest,
     ReviewResponse,
     ReviewSubmitRequest,
     RubricCreateRequest,
     RubricResponse,
+    RubricSummaryResponse,
+    RubricUpdateRequest,
 )
-from ...security.dependencies import get_current_user, get_membership
-from ...security.rbac import role_at_least
+from ...security.dependencies import get_current_user
 from ...services.audit import record_audit
 from ...services.knowledge import graph_service
+from ...services.learning import authoring as authoring_service
 from ...services.learning import diagnosis as diagnosis_service
 from ...services.learning import grading as grading_service
 from ...services.learning import mastery as mastery_service
 from ...services.learning import progress as progress_service
+from ...services.learning import review as review_service
 from ...services.retention import scheduling as retention_service
 
 router = APIRouter(tags=["learning"])
@@ -59,12 +68,7 @@ def _is_topic_author(session: Session, *, topic: Topic, user: User) -> bool:
         above ``faculty`` may author — a learner must not receive
         ``reference_answer`` or ``checks.expected``, which *are* the answer key.
     """
-    if getattr(user, "is_superuser", False):
-        return True
-    if topic.org_id is None:
-        return topic.created_by == user.id
-    membership = get_membership(session, user.id, topic.org_id)
-    return membership is not None and role_at_least(membership.role, "faculty")
+    return progress_service.is_topic_author(session, topic=topic, user=user)
 
 
 def _question_response(question: Question, *, reference_visible: bool) -> QuestionResponse:
@@ -107,19 +111,6 @@ def _load_authorized_question(
     return question
 
 
-def _authorize_rubric_org(*, topic: Topic, payload_org_id: Optional[str]) -> None:
-    """Reject a rubric aimed at another organization's question.
-
-    ``authorize_author`` only proves the caller holds an authoring role in
-    *their own* organization; it says nothing about the question's topic. If
-    the topic is organization-owned it must be the same organization the
-    caller claims, otherwise a faculty member in org A could grade org B's
-    assessments.
-    """
-    if topic.org_id is not None and topic.org_id != payload_org_id:
-        raise AuthorizationError("Question topic belongs to a different organization")
-
-
 # ---------------------------------------------------------------------------
 # Authoring
 # ---------------------------------------------------------------------------
@@ -129,42 +120,23 @@ def create_question(
     actor: User = Depends(get_current_user),
     session: Session = Depends(get_db),
 ):
-    progress_service.authorize_author(session, user=actor, org_id=payload.org_id)
-    topic = graph_service.get_topic(session, payload.topic_id)
-    # The caller must actually be allowed to write into this topic — otherwise
-    # an author could attach questions to another tenant's personal topic.
-    graph_service.authorize_topic_access(session, topic=topic, user=actor)
-    _authorize_rubric_org(topic=topic, payload_org_id=payload.org_id)
-
-    if payload.objective_id:
-        objective = session.get(LearningObjective, payload.objective_id)
-        if objective is None:
-            raise NotFoundError("Learning objective not found")
-    else:
-        objective = LearningObjective(
-            topic_id=topic.id, statement=payload.prompt, created_by=actor.id
-        )
-        session.add(objective)
-        session.flush()
-
-    question = Question(
-        topic_id=topic.id,
-        objective_id=objective.id,
-        prompt=payload.prompt,
-        question_type=payload.question_type,
-        reference_answer=payload.reference_answer,
-        checks=payload.checks,
-        created_by=actor.id,
+    question = authoring_service.create_question(
+        session, actor=actor, payload=payload
     )
-    session.add(question)
-    session.flush()
-    record_audit(
-        session,
-        action="learning.question.create",
-        actor_id=actor.id,
-        org_id=payload.org_id,
-        resource_type="question",
-        resource_id=question.id,
+    session.commit()
+    return _question_response(question, reference_visible=True)
+
+
+@router.patch("/questions/{question_id}", response_model=QuestionResponse)
+def update_question(
+    question_id: str,
+    payload: QuestionUpdateRequest,
+    actor: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+):
+    question = _load_authorized_question(session, question_id, actor)
+    authoring_service.update_question(
+        session, actor=actor, question=question, payload=payload
     )
     session.commit()
     return _question_response(question, reference_visible=True)
@@ -173,6 +145,8 @@ def create_question(
 @router.get("/questions", response_model=Page[QuestionSummaryResponse])
 def list_questions(
     topic_id: Optional[str] = None,
+    search: Optional[str] = None,
+    question_type: Optional[str] = None,
     limit: int = 20,
     offset: int = 0,
     actor: User = Depends(get_current_user),
@@ -195,6 +169,10 @@ def list_questions(
         scope = [Question.topic_id == topic.id]
     else:
         scope = [Question.topic_id.in_(graph_service.visible_topic_ids(actor.id))]
+    if search and search.strip():
+        scope.append(Question.prompt.ilike(f"%{search.strip()}%"))
+    if question_type:
+        scope.append(Question.question_type == question_type)
 
     total = int(session.query(Question).where(*scope).count())
     rows = (
@@ -205,12 +183,41 @@ def list_questions(
         .limit(page.limit)
         .all()
     )
-    return Page.create(
-        [QuestionSummaryResponse.model_validate(row) for row in rows],
-        total,
-        page.limit,
-        page.offset,
-    )
+
+    rubric_meta: dict[str, tuple[int, int]] = {}
+    if rows:
+        counts = (
+            session.query(
+                Rubric.question_id,
+                func.count(Rubric.id),
+                func.max(Rubric.version),
+            )
+            .where(Rubric.question_id.in_([row.id for row in rows]))
+            .group_by(Rubric.question_id)
+            .all()
+        )
+        rubric_meta = {
+            question_id: (int(count), int(latest))
+            for question_id, count, latest in counts
+        }
+
+    items = []
+    for row in rows:
+        count, latest = rubric_meta.get(row.id, (0, 0))
+        items.append(
+            QuestionSummaryResponse(
+                id=row.id,
+                topic_id=row.topic_id,
+                objective_id=row.objective_id,
+                version=row.version,
+                prompt=row.prompt,
+                question_type=row.question_type,
+                created_at=row.created_at,
+                rubric_count=count,
+                latest_rubric_version=latest or None,
+            )
+        )
+    return Page.create(items, total, page.limit, page.offset)
 
 
 @router.get("/questions/{question_id}", response_model=QuestionResponse)
@@ -233,30 +240,34 @@ def create_rubric(
     actor: User = Depends(get_current_user),
     session: Session = Depends(get_db),
 ):
-    progress_service.authorize_author(session, user=actor, org_id=payload.org_id)
     question = _load_authorized_question(session, question_id, actor)
-    topic = graph_service.get_topic(session, question.topic_id)
-    _authorize_rubric_org(topic=topic, payload_org_id=payload.org_id)
-    version = 1 + session.query(Rubric).where(Rubric.question_id == question.id).count()
-    rubric = Rubric(
-        question_id=question.id,
-        version=version,
-        criteria=[criterion.model_dump() for criterion in payload.criteria],
-        created_by=actor.id,
-    )
-    session.add(rubric)
-    session.flush()
-    record_audit(
-        session,
-        action="learning.rubric.create",
-        actor_id=actor.id,
-        org_id=payload.org_id,
-        resource_type="rubric",
-        resource_id=rubric.id,
-        details={"version": version},
+    rubric = authoring_service.create_rubric(
+        session, actor=actor, question=question, payload=payload
     )
     session.commit()
     return rubric
+
+
+@router.patch(
+    "/questions/{question_id}/rubrics/{rubric_id}",
+    response_model=RubricResponse,
+)
+def update_rubric(
+    question_id: str,
+    rubric_id: str,
+    payload: RubricUpdateRequest,
+    actor: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+):
+    question = _load_authorized_question(session, question_id, actor)
+    rubric = session.get(Rubric, rubric_id)
+    if rubric is None or rubric.question_id != question.id:
+        raise NotFoundError("Rubric not found")
+    replacement = authoring_service.update_rubric(
+        session, actor=actor, question=question, rubric=rubric, payload=payload
+    )
+    session.commit()
+    return replacement
 
 
 @router.get("/questions/{question_id}/rubrics", response_model=list[RubricResponse])
@@ -303,6 +314,116 @@ def list_rubrics(
         )
         for rubric in rubrics
     ]
+
+
+@router.get("/rubrics", response_model=Page[RubricSummaryResponse])
+def list_rubric_catalogue(
+    search: Optional[str] = None,
+    question_id: Optional[str] = None,
+    limit: int = 20,
+    offset: int = 0,
+    actor: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+):
+    """Current rubric versions in topics the caller may author.
+
+    The catalogue is authoring-scoped: a learner sees an empty list rather than
+    grading material. Each row reports the latest immutable version only.
+    """
+    from ...api.deps import pagination
+
+    page = pagination(limit=limit, offset=offset)
+    items, total = authoring_service.list_rubric_catalogue(
+        session,
+        actor=actor,
+        search=search,
+        question_id=question_id,
+        limit=page.limit,
+        offset=page.offset,
+    )
+    return Page.create(items, total, page.limit, page.offset)
+
+
+@router.get("/rubrics/{rubric_id}", response_model=RubricResponse)
+def get_rubric(
+    rubric_id: str,
+    actor: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+):
+    rubric, _question = authoring_service.get_rubric(
+        session, actor=actor, rubric_id=rubric_id
+    )
+    return rubric
+
+
+# ---------------------------------------------------------------------------
+# Human grading review
+# ---------------------------------------------------------------------------
+@router.get("/reviews", response_model=Page[ReviewQueueItemResponse])
+def list_reviews(
+    status: str = "pending",
+    question_id: Optional[str] = None,
+    search: Optional[str] = None,
+    limit: int = 20,
+    offset: int = 0,
+    actor: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+):
+    """Criteria awaiting a human decision, scoped to authorable topics.
+
+    ``status`` is one of ``pending`` (default), ``resolved`` or ``all``.
+    Criteria graded automatically never appear here.
+    """
+    from ...api.deps import pagination
+
+    if status not in {"pending", "resolved", "all"}:
+        raise ValidationError("status must be 'pending', 'resolved' or 'all'")
+    page = pagination(limit=limit, offset=offset)
+    items, total = review_service.list_reviews(
+        session,
+        user=actor,
+        status=status,
+        question_id=question_id,
+        search=search,
+        limit=page.limit,
+        offset=page.offset,
+    )
+    return Page.create(items, total, page.limit, page.offset)
+
+
+@router.get("/reviews/{result_id}", response_model=ReviewDetailResponse)
+def get_review(
+    result_id: str,
+    actor: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+):
+    return review_service.get_review(session, user=actor, result_id=result_id)
+
+
+@router.post("/reviews/{result_id}/resolve", response_model=ReviewDetailResponse)
+def resolve_review(
+    result_id: str,
+    payload: ReviewResolveRequest,
+    actor: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+):
+    """Accept or correct a machine result exactly once.
+
+    The machine result is never overwritten. The human decision is stored on
+    the criterion result and in the append-only ``criterion_reviews`` history;
+    the attempt's final score is recomputed from effective criterion points.
+    """
+    try:
+        detail = review_service.resolve_review(
+            session, user=actor, result_id=result_id, payload=payload
+        )
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        raise ConflictError(
+            "This criterion has already been reviewed"
+        ) from exc
+    return detail
 
 
 # ---------------------------------------------------------------------------
@@ -419,6 +540,8 @@ def _attempt_response(session: Session, attempt: AssessmentAttempt) -> AttemptRe
         rubric_version=attempt.rubric_version,
         evaluator_version=attempt.evaluator_version,
         submitted_at=attempt.submitted_at,
+        machine_score=attempt.machine_score,
+        review_state=attempt.review_state,
         criterion_results=[
             CriterionResultResponse.model_validate(result) for result in results
         ],

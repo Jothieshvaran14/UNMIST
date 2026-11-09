@@ -47,6 +47,7 @@ from .knowledge import (
 from .learning import (
     AssessmentAttempt,
     CriterionResult,
+    CriterionReview,
     Diagnosis,
     MasteryEstimate,
     MasteryState,
@@ -90,6 +91,7 @@ __all__ = [
     "Rubric",
     "AssessmentAttempt",
     "CriterionResult",
+    "CriterionReview",
     "MasteryEstimate",
     "MasteryState",
     "Diagnosis",

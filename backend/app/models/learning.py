@@ -80,6 +80,12 @@ class AssessmentAttempt(IdMixin, TimestampMixin, Base):
     )
     submitted_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
     idempotency_key: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    # Machine result is preserved separately from any human review decision:
+    # ``score`` becomes the final persisted score once reviews resolve, while
+    # ``machine_score`` keeps what deterministic grading originally produced.
+    machine_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    # none | pending | resolved. Derived from criterion review statuses.
+    review_state: Mapped[str] = mapped_column(String(30), default="none", nullable=False)
 
 
 class CriterionResult(IdMixin, TimestampMixin, Base):
@@ -89,16 +95,68 @@ class CriterionResult(IdMixin, TimestampMixin, Base):
         GUID, ForeignKey("assessment_attempts.id", ondelete="CASCADE"), index=True, nullable=False
     )
     criterion_id: Mapped[str] = mapped_column(String(60), nullable=False)
+    # Snapshot of the rubric criterion description at grading time. Rubric rows
+    # are immutable/versioned, but keeping the description here makes review
+    # queue reads independent of the rubric table and preserves context if a
+    # future migration ever compacts old rubric versions.
+    criterion_description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Machine-generated result. These fields are never overwritten by a human
+    # review; the human decision lives in ``final_points`` and the review
+    # columns below, and an append-only ``criterion_reviews`` row records it.
     points: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     max_points: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     evidence_spans: Mapped[list[dict]] = mapped_column(JSON, default=list, nullable=False)
     explanation: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     confidence: Mapped[float] = mapped_column(Float, default=1.0, nullable=False)
+    # auto | review | accepted | corrected
     review_status: Mapped[str] = mapped_column(String(30), default="auto", nullable=False)
     reviewer_id: Mapped[Optional[str]] = mapped_column(
         GUID, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     reviewed_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
+    # Human decision. ``None`` means no human has resolved this criterion yet.
+    final_points: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    review_decision: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    review_feedback: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    review_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    review_revision: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+
+class CriterionReview(IdMixin, TimestampMixin, Base):
+    """Append-only human review history for one criterion result.
+
+    ``UNIQUE(criterion_result_id)`` makes the first resolution final: a second
+    reviewer (or a retried request) cannot silently overwrite it. The
+    ``review_revision`` check on the criterion result handles the optimistic
+    concurrency case before the insert is attempted.
+    """
+
+    __tablename__ = "criterion_reviews"
+
+    criterion_result_id: Mapped[str] = mapped_column(
+        GUID,
+        ForeignKey("criterion_results.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    attempt_id: Mapped[str] = mapped_column(
+        GUID,
+        ForeignKey("assessment_attempts.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    reviewer_id: Mapped[Optional[str]] = mapped_column(
+        GUID, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    decision: Mapped[str] = mapped_column(String(30), nullable=False)
+    previous_points: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    points: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    feedback: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("criterion_result_id", name="uq_criterion_review_result"),
+    )
 
 
 class MasteryState(str, Enum):

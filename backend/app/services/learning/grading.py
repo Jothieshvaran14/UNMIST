@@ -109,6 +109,7 @@ def grade_response(
 
     total_points = 0.0
     total_max = 0.0
+    any_requires_review = False
 
     for criterion in criteria:
         criterion_id = str(criterion.get("id"))
@@ -123,17 +124,21 @@ def grade_response(
 
         total_points += points
         total_max += max_points
+        if result.requires_review:
+            any_requires_review = True
 
         decisions.append(
             CriterionResult(
                 attempt_id=attempt.id,
                 criterion_id=criterion_id,
+                criterion_description=str(criterion.get("description") or ""),
                 points=points,
                 max_points=max_points,
                 evidence_spans=_evidence_spans(result.evidence),
                 explanation=result.detail,
                 confidence=result.confidence,
                 review_status="review" if result.requires_review else "auto",
+                review_revision=0,
             )
         )
 
@@ -144,6 +149,10 @@ def grade_response(
     attempt.evaluator_version = EVALUATOR_VERSION
     attempt.submitted_at = datetime.now(timezone.utc)
     attempt.response_text = response_text
+    # Preserve the machine total separately so a later human review can change
+    # ``score`` without destroying the deterministic result.
+    attempt.machine_score = attempt.score
+    attempt.review_state = "pending" if any_requires_review else "none"
     for decision in decisions:
         session.add(decision)
     session.flush()
