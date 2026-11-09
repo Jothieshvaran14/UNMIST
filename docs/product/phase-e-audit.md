@@ -87,8 +87,9 @@ Audited from `1d2826e30139cc3827ac32aac050dc4aa7ab358d` before Batch B edits.
 
 ## Batch B implementation record
 
-**Status:** implemented and locally verified; committed and CI-verified (see the
-commit/run recorded in the release report and in `feature-status.md` §5h).
+**Status:** implemented and locally verified; code commit
+`4160ad113f851a926839aef2a7b9e65eddb4bee5` passed all three CI jobs (`checks`,
+`security`, `frontend`) in GitHub Actions run `42584800886`.
 
 - **Backend:** `api/v1/graph.py`, `api/v1/overview.py`,
   `services/knowledge/graph_view.py`, `services/overview.py`,

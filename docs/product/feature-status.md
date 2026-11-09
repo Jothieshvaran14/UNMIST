@@ -378,7 +378,9 @@ model, not validated competence bands. The dashboard does not claim a metric is
 **307 passed, 1 skipped**; frontend **33 passed in 9 files**. Typecheck, build,
 flake8, isort and mypy are clean; the graph engine is isolated in the lazy
 `KnowledgePage` chunk (main JS ~269 kB) so the overview does not pull Cytoscape
-into the eager bundle.
+into the eager bundle. Code commit `4160ad113f851a926839aef2a7b9e65eddb4bee5`
+passed all three CI jobs (`checks`, `security`, `frontend`) in GitHub Actions
+run `42584800886`.
 
 ## 6. Assessment & grading (RubricLens)
 
