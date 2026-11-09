@@ -203,6 +203,20 @@ production-readiness gap report. Two verified cross-tenant defects were fixed.
 | R-J4 | Mastery is labelled provisional/uncalibrated wherever it is displayed | `services/overview.py`, `OverviewPage.tsx`, `KnowledgePage.tsx` | `OverviewPage.test.tsx`, `KnowledgePage.test.tsx` | Working |
 | R-J5 | A user's private profile shows only their own personal topics | `services/profiles/profile.py` (`visible_topic_ids`) | `test_graph_and_overview.py` (regression) | Working |
 
+## K. Question/rubric authoring and human review (Batch C)
+
+| ID | Requirement | Implemented by | Verified by | Status |
+| --- | --- | --- | --- | --- |
+| R-K1 | Authors can create and edit questions with the existing fields, client + server validation and duplicate-submit prevention | `services/learning/authoring.py`, `api/v1/learning.py`, `QuestionEditorPage.tsx` | `test_learning_authoring_review.py`, `QuestionEditorPage.test.tsx` | Working |
+| R-K2 | Question edits use optimistic concurrency; a stale edit is rejected | `expected_version`, `question.version` | `test_learning_authoring_review.py` | Working |
+| R-K3 | Only topic authors can author questions/rubrics or see the answer key | `authorize_topic_access`, `reference_visible` | `test_learning_authoring_review.py`, `QuestionDetailPage.test.tsx` | Working |
+| R-K4 | Rubric criteria are ordered and validated; a rubric edit creates an immutable new version | `authoring.py`, `RubricEditorPage.tsx`, `CheckEditor.tsx` | `test_learning_authoring_review.py`, `RubricEditorPage.test.tsx` | Working |
+| R-K5 | A rubric catalogue lists only authorable-topic rubrics with server-side search/pagination | `GET /rubrics` | `test_learning_authoring_review.py`, `RubricCataloguePage.test.tsx` | Working |
+| R-K6 | Authorized reviewers get a queue/detail with response, criterion, machine result, evidence and history | `services/learning/review.py`, `ReviewQueuePage.tsx`, `ReviewDetailPage.tsx` | `test_learning_authoring_review.py`, `ReviewQueuePage.test.tsx`, `ReviewDetailPage.test.tsx` | Working |
+| R-K7 | A reviewer can accept or correct a score; the machine result is never overwritten | `final_points` / `review_*`, `CriterionReview` | `test_learning_authoring_review.py` | Working |
+| R-K8 | Resolution is single-shot: duplicate or stale attempts return `409`; reviewer, time and audit are recorded | `review_revision`, unique `criterion_result_id`, audit | `test_learning_authoring_review.py`, `ReviewDetailPage.test.tsx` | Working |
+| R-K9 | The attempt's final score is recomputed from effective criterion points while `machine_score` is preserved | `review.py` | `test_learning_authoring_review.py`, `QuestionDetailPage.test.tsx` | Working |
+
 ---
 
 ## Not implemented (no requirement is claimed as met)
@@ -215,7 +229,7 @@ production-readiness gap report. Two verified cross-tenant defects were fixed.
 | Question/answer segmentation | Implemented (structure-only, Checkpoint E) | Deterministic rules over OCR regions; categorical uncertainty; never alters OCR evidence; **no** accuracy claim — behavior verified on synthetic fixtures only, and no labeled benchmark exists. Does not decide whether an answer is correct (assessment, out of scope). |
 | TrOCR model weights in this environment | Blocked | The ~1.27 GB `model.safetensors` download is egress-blocked, so real TrOCR inference and real-region segmentation remain unverified. Run `scripts/download_trocr_model.py` on a host with HuggingFace CDN access, then the opt-in smoke test. |
 | OCR in the base install | Opt-in extra | Without `ocr` extra, `OCR_PROVIDER=trocr` fails with a permanent `ocr_unavailable` error |
-| Frontend | Implemented (React SPA) | `frontend/`: all primary screens type-check and build. 33 Vitest + Testing Library component tests cover protected routes, catalogue/empty/error states, answer-key redaction, attempt submission and persisted results, document stage attribution, deletion honesty, segment review, the Phase E shell, the knowledge-graph workspace (selection, details, filters, empty/failure), and the overview dashboard (metrics, provisional mastery, activity, next actions, empty/failure); they mock the API client and do not replace backend or browser end-to-end tests. |
+| Frontend | Implemented (React SPA) | `frontend/`: all primary screens type-check and build. 58 Vitest + Testing Library component tests cover protected routes, catalogue/empty/error states, answer-key redaction, attempt submission and persisted results, document stage attribution, deletion honesty, segment review, question/rubric authoring and validation, the human review queue/detail/decision flow, the Phase E shell, the knowledge-graph workspace (selection, details, filters, empty/failure), and the overview dashboard (metrics, provisional mastery, activity, next actions, empty/failure); they mock the API client and do not replace backend or browser end-to-end tests. |
 | CI security scanning (SAST / secret / dependency scanning) | Implemented | Bandit SAST gates at medium+ (all-severity run informational), gitleaks scans full git history, production `npm audit` gates, `pip-audit` and full `npm audit` are informational; fuzzing and license-policy gates are not configured |
 | Hardened multi-tenant sandbox | Not implemented | Baseline subprocess isolation only |
 | Calibrated mastery model | Not implemented | Fixed defaults, marked `provisional-v1` |

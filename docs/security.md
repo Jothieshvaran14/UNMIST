@@ -140,6 +140,46 @@ second authorization path:
   user sees only their own personal topic. This is the same class of defect as
   the Checkpoint F topic-listing leak, fixed at the same shared boundary.
 
+### Question/rubric authoring and human review (Phase E Batch C)
+
+Authoring and review reuse the canonical topic-authorization rule; no second
+authorization path was added:
+
+- **Authoring is topic-scoped.** `POST /questions`, `PATCH /questions/{id}`,
+  `POST /questions/{id}/rubrics` and
+  `PATCH /questions/{id}/rubrics/{rubric_id}` resolve the question's topic with
+  `authorize_topic_access` and require write authority: a personal topic is
+  writable by its creator, an org topic requires `faculty` or higher. A caller
+  cannot attach a question to, or edit a rubric under, a topic they cannot write.
+- **The answer key is author-only.** The catalogue and learner detail responses
+  never carry `reference_answer` or grading `checks`; learners receive
+  `reference_visible=false` and redacted rubric checks. The authoring pages
+  refuse to render their forms when the server withholds that material, rather
+  than showing an empty editor.
+- **Review is author-scoped.** `GET /reviews`, `GET /reviews/{id}` and
+  `POST /reviews/{id}/resolve` are limited to topics the caller may author. The
+  queue returns `200` empty for a caller with no authorable topics (no existence
+  signal); detail and resolution return `403` for an unauthorized reviewer.
+  Cross-tenant question/rubric/review access, unauthorized modification and
+  answer-key/evidence leakage all have negative tests in
+  `test_learning_authoring_review.py`.
+- **The machine result is immutable.** Resolution writes the human decision to
+  separate `final_points` / `review_*` columns and appends a `criterion_reviews`
+  row; the machine `points`, `explanation` and `evidence_spans` are never
+  overwritten. The attempt's `score` becomes the recomputed final score while
+  `machine_score` preserves the deterministic total.
+- **Resolution is single-shot and conflict-safe.** `review_revision` plus a
+  unique `criterion_result_id` mean a duplicate or stale resolution returns
+  `409` instead of silently overwriting another reviewer's decision. The
+  reviewer id, timestamp and decision are recorded and audited.
+- **No impersonation of the learner.** A review never rewrites the learner's
+  stored response; it only records a criterion-level human judgment with the
+  reviewer's identity.
+
+**Limitation:** mastery and progress are **not** recomputed after a review
+correction. A human score change updates the attempt score, not the BKT estimate
+or retention schedule.
+
 ## SSRF defense (retrieval)
 
 Implemented in `services/knowledge/retrieval.py`, tested in

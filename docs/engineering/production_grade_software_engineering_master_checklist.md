@@ -1201,6 +1201,15 @@ are the generic target, not a claim about this repository.
     backend tests and ten new frontend tests cover retrieval, bounds, tenant
     isolation, provenance, aggregates, filters, selection, and empty/failure
     paths.
+-   [x] **§9/§16/§19 Question/rubric authoring and human grading review (Phase
+    E Batch C)** — question create/edit and rubric version authoring in the SPA
+    with client + server validation, optimistic concurrency, duplicate-submit
+    prevention, unsaved-change handling, and author-only answer keys; a
+    topic-author-scoped human review queue and detail with accept/correct,
+    immutable machine results, single-shot `409` conflicts, and append-only
+    audit history. Thirteen new backend tests and 25 new frontend tests cover
+    authorization, cross-tenant access, invalid scores, stale/duplicate
+    resolution, validation and the machine-vs-human score display.
 
 ### Partially done (stated limits)
 
@@ -1213,7 +1222,7 @@ are the generic target, not a claim about this repository.
     **no automated E2E suite** and its error paths were verified by manual
     browser runs against a live backend.
 -   [~] **§19 Frontend production quality** — dark evergreen design tokens,
-    typecheck, production build, dependency audit, and 33 Vitest + Testing
+    typecheck, production build, dependency audit, and 58 Vitest + Testing
     Library component tests in CI; no automated accessibility or cross-browser
     suite (manual accessibility-tree and computed-style checks only).
 -   [~] **§9 Authentication** — Argon2id, short-lived access tokens,

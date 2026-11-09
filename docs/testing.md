@@ -52,11 +52,11 @@ test suite; real-model scoring is refused unless `--dataset-license` is given.
 
 ## Current state
 
-Last verified full run: **307 passed, 1 skipped** (the opt-in real-model OCR
+Last verified full run: **320 passed, 1 skipped** (the opt-in real-model OCR
 smoke test) on Python 3.10 / SQLite — reproduced locally and in CI.
 
-The frontend suite is **33 tests in 9 files** (Vitest + Testing Library, jsdom)
-and passes in about 17 seconds locally. It is component-level only; see
+The frontend suite is **58 tests in 14 files** (Vitest + Testing Library, jsdom)
+and passes in about 29 seconds locally. It is component-level only; see
 [What is not covered](#what-is-not-covered-honest-gaps).
 
 Test categories, reported separately:
@@ -96,6 +96,7 @@ Test categories, reported separately:
 | `test_documents_workflow_e2e.py` | Checkpoint F: the whole document workflow in one continuous scenario over the live stack (upload → preprocess → OCR → segments → review → reprocess → redelivery), plus end-to-end tenant isolation and org scoping |
 | `test_cross_tenant_authorization.py` | Checkpoint F: regression tests for two verified P0 cross-tenant defects (topic listing leak; question/answer-key object authorization) — 9 scenarios |
 | `test_graph_and_overview.py` | Phase E Batch B: bounded `GET /graph` (visible-topic scope, authorized `topic_id`, limit bounds, invalid params, provenance/evidence, empty data), `GET /overview` aggregates (owner/learner/visible-topic scoping, mastery distribution, persisted activity, empty data), and the `/me/profile` personal-topic leak regression |
+| `test_learning_authoring_review.py` | Phase E Batch C: question create/update with optimistic concurrency and authorization, rubric create/versioned update/catalogue scoping, review queue/detail/evidence, accept/correct resolution, invalid/duplicate/stale resolution, unauthorized review, and audit |
 
 ### Integration scenario (Checkpoint F)
 
@@ -165,6 +166,36 @@ search/status filtering, empty and failure/retry states; and for the overview,
 real metrics, the provisional disclaimer and distribution, persisted activity
 links, next actions, empty account, and failure/retry. The canvas itself is not
 pixel-tested, and no browser E2E suite exists.
+
+### Question/rubric authoring and human review (Phase E Batch C)
+
+`test_learning_authoring_review.py` (13 tests) drives the authoring and review
+HTTP surface over the real app + SQLite:
+
+- **Question authoring** — personal-topic creators can create a question
+  without an org; org topics require `faculty`+; update uses `expected_version`
+  and a stale edit returns `409`; the version increments; search/type filters
+  and pagination return only visible questions; learners never receive the
+  answer key.
+- **Rubric authoring** — create and versioned update, duplicate criterion-id
+  rejection, points validation, authorable-topic catalogue scope, and the
+  guarantee that a historical attempt keeps the rubric version it was graded
+  with.
+- **Human review** — the queue is scoped to authorable topics (empty for a
+  learner), detail returns the response, criterion, machine result, evidence and
+  history; accept and correct both preserve the machine value and recompute the
+  attempt's final score; invalid scores, duplicate resolution and a stale
+  `review_revision` return `409`; an unauthorized reviewer gets `403`; every
+  resolution appends an audit entry.
+
+The frontend tests (`QuestionEditorPage` 6, `RubricEditorPage` 4,
+`RubricCataloguePage` 3, `ReviewQueuePage` 4, `ReviewDetailPage` 6, plus 2 new
+`QuestionDetailPage` tests) mock `@/services/api`. They pin client validation,
+duplicate-submit prevention, the optimistic-concurrency token, authorization
+messaging, unsaved-change handling, ordered criterion editing, the
+authoring-scoped empty states, status/search filters through real query
+parameters, corrected-score range validation, the 409 conflict reload, and the
+machine-vs-human score display (`final_points ?? points`).
 
 ## Test design principles
 

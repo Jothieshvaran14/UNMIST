@@ -106,6 +106,28 @@ provides an accessible list/table fallback from the same data. Overview charts
 are accessible CSS bars rather than a second chart dependency. Neither read
 model changes an existing API contract.
 
+### Authoring and human grading review (Phase E Batch C)
+
+- `services/learning/authoring.py` owns question create/update and rubric
+  create/versioned-update plus the authoring catalogue. Question updates use
+  `expected_version` (optimistic concurrency) and increment `question.version`;
+  a rubric edit never mutates an existing row — it writes a new immutable
+  `Rubric` version, so a historical `AssessmentAttempt.rubric_version` keeps the
+  criteria it was graded with. Authorable scope is the same
+  `authorize_topic_access` rule (personal topics to their creator, org topics to
+  `faculty`+).
+- `services/learning/review.py` owns the human review queue, detail and
+  resolution. A resolution never overwrites the machine result: the machine
+  `points`/`explanation`/`evidence_spans` stay intact, the human decision is
+  written to `final_points` / `review_*`, and an append-only `CriterionReview`
+  row records reviewer, decision and time. The attempt's `score` is recomputed
+  from effective criterion points while `machine_score` preserves the
+  deterministic total. `review_revision` plus a unique
+  `criterion_result_id` make resolution single-shot (duplicate/stale → `409`).
+- Migration `f3a9c1d7e2b4` adds the attempt review columns, the criterion review
+  columns and the `criterion_reviews` table. Mastery and progress are not
+  recomputed after a review correction (documented limitation).
+
 ### Document processing pipeline (Checkpoint C)
 
 An uploaded document moves through a **recoverable, page-preparation**

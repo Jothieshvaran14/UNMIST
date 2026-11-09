@@ -48,14 +48,16 @@ several items there are load-bearing, not decoration.
 | Knowledge graph workspace | ✅ working | Read-only `GET /graph`; interactive canvas with a list/table fallback; stored edges labelled by status, confidence and evidence; provisional mastery |
 | Durable job queue | ✅ working | DB-backed, idempotent, claim/lease/run semantics |
 | Document upload & preprocessing | ✅ working | Magic-byte validation, image normalization, optional PDF rasterization |
-| Questions, rubrics, grading | ✅ working | Deterministic checks (numeric/exact/contains/regex/code/prose) |
+| Questions, rubrics, grading | ✅ working | Deterministic checks (numeric/exact/contains/regex/code/prose); immutable rubric versions |
+| Question & rubric authoring UI | ✅ working | `/questions/new`, `/questions/:id/edit`, `/rubrics`; client + server validation, optimistic concurrency, author-only answer key |
+| Human grading review | ✅ working | `/assessments/review`; accept or correct a flagged criterion, machine result preserved, single-shot 409 conflicts, append-only history |
 | Knowledge-to-assessment UI | ✅ working | `/knowledge/:id` → `/questions` → `/questions/:id`; learner answer key redacted; attempts persisted |
 | Question/answer segmentation | ✅ working | Deterministic rule baseline over OCR regions; no accuracy claim |
 | Spaced retention | ✅ working | SM-2-style scheduling, due-review queries |
 | Portfolios & public profiles | ✅ working | Curated items, public read-only endpoint |
 | Audit log | ✅ working | Append-only events with secret redaction |
-| Migrations | ✅ working | 5 chained revisions, single head, verified against SQLite |
-| Web frontend | ✅ working | React SPA with a dark evergreen design system; 33 Vitest component tests; see below |
+| Migrations | ✅ working | 6 chained revisions, single head, verified against SQLite |
+| Web frontend | ✅ working | React SPA with a dark evergreen design system; 58 Vitest component tests; see below |
 | Overview dashboard | ✅ working | `GET /overview`; real owner/learner-scoped counts, provisional mastery distribution, persisted recent activity |
 | OCR / handwriting | ⚠️ provisional | Provider-neutral pipeline implemented; TrOCR is opt-in and **unverified here** |
 | Mastery estimation (BKT) | ⚠️ provisional | Bayesian Knowledge Tracing, **uncalibrated** (`provisional-v1`) |
@@ -142,7 +144,7 @@ code → test mapping: [`docs/requirements-traceability.md`](docs/requirements-t
 ├── backend/
 │   ├── app/
 │   │   ├── api/v1/          # routers: auth, orgs, knowledge, learning, profiles, documents
-│   │   ├── models/          # SQLAlchemy models (33 tables)
+│   │   ├── models/          # SQLAlchemy models (34 tables)
 │   │   ├── schemas/         # Pydantic request/response contracts
 │   │   ├── security/        # passwords, tokens, RBAC
 │   │   ├── services/        # business logic
@@ -183,10 +185,15 @@ All routes are mounted under `/api/v1`. Interactive OpenAPI docs are served at
 
 **Overview** — `GET /overview`
 
-**Learning** — `POST /questions`, `GET /questions/{id}`,
-`POST /questions/{id}/rubrics`, `POST /assessments`,
-`POST /assessments/{id}/submit`, `GET /learners/me/mastery`,
-`POST /learners/me/diagnoses`, `GET /learners/me/reviews/due`
+**Learning** — `POST /questions`, `GET /questions` (`search`, `question_type`,
+`topic_id`, pagination), `GET /questions/{id}`, `PATCH /questions/{id}`,
+`POST /questions/{id}/rubrics`, `GET /questions/{id}/rubrics`,
+`GET /rubrics`, `GET /rubrics/{id}`,
+`PATCH /questions/{id}/rubrics/{rubric_id}` (creates a new version),
+`POST /assessments`, `POST /assessments/{id}/submit`, `GET /assessments/{id}`,
+`GET /reviews`, `GET /reviews/{id}`, `POST /reviews/{id}/resolve`,
+`GET /learners/me/mastery`, `POST /learners/me/diagnoses`,
+`GET /learners/me/reviews/due`
 
 **Profiles** — `GET /me/profile`, `GET|PATCH /me/portfolio/settings`,
 `GET|POST /me/portfolio/items`, `GET /portfolios/{public_id}`
@@ -441,7 +448,7 @@ $env:PYTHONPATH="backend"
 python -m pytest backend/tests -q
 ```
 
-Last verified run on Python 3.10 / SQLite: **307 passed, 1 skipped** (~186s),
+Last verified run on Python 3.10 / SQLite: **320 passed, 1 skipped** (~222s),
 and the same result on Linux + Python 3.10 inside a container that emulates the
 CI steps end to end. The single skip is `test_documents_ocr_smoke.py`, an
 opt-in real-model test gated behind `UNMIST_OCR_SMOKE=1` and
@@ -463,10 +470,11 @@ requests:
 
 **Known testing gaps:**
 
-- **Frontend tests are component-level only.** 33 Vitest + Testing Library
+- **Frontend tests are component-level only.** 58 Vitest + Testing Library
   tests cover route protection, catalogue empty/error/retry, answer-key
   redaction, attempt submission and persisted results, document stage
-  attribution, deletion honesty, segment review, the Phase E shell
+  attribution, deletion honesty, segment review, question/rubric authoring and
+  validation, the human review queue/detail/decision flow, the Phase E shell
   (navigation state, breadcrumbs, account menu, collapse persistence, mobile
   drawer), the knowledge-graph workspace (rendering, selection/details,
   search/status filters, empty and failure states), and the overview dashboard
@@ -541,8 +549,10 @@ These are real and deliberately visible:
 1. **Document deletion has no retention schedule.** `DELETE /documents/{id}`
    purges a document immediately (storage + derived rows + tombstone);
    `Org.data_retention_days` is stored but not enforced.
-2. **Question authoring has no UI.** The API supports `POST /questions` and
-   rubric authoring, but the SPA has no authoring screen yet.
+2. **Mastery and progress are not recomputed after human review.** A reviewer
+   can correct a criterion score and the attempt's final score is recomputed,
+   but the BKT mastery estimate and progress signals are not re-run. Treat a
+   review correction as an assessment-score change, not a mastery update.
 3. **Retention schedules cannot be mutated** via the API.
 4. **Graph relationships are read-only and rule-derived.** `GET /graph` exposes
    stored concepts and relationships, but there is no graph write/authoring API,
@@ -559,7 +569,7 @@ These are real and deliberately visible:
 10. **Segmentation accuracy on real documents is unestablished** — heuristic
     rules, no labeled benchmark.
 11. **PostgreSQL unvalidated**; **backup/restore not implemented**.
-12. **Frontend tests are component-level only** — 33 Vitest tests cover the main
+12. **Frontend tests are component-level only** — 58 Vitest tests cover the main
     UI state paths with a mocked API client; there is no browser end-to-end
     suite in CI.
 13. **Live recognition in this environment was exercised with the sanctioned

@@ -382,12 +382,67 @@ into the eager bundle. Code commit `4160ad113f851a926839aef2a7b9e65eddb4bee5`
 passed all three CI jobs (`checks`, `security`, `frontend`) in GitHub Actions
 run `42584800886`.
 
+## 5i. Question/rubric authoring & human grading review (Phase E, Batch C)
+
+**Scope in one line:** authors can create and edit questions and rubrics from the
+SPA with real validation and concurrency control, and topic authors can resolve
+the criteria the deterministic grader flagged for human judgment — without ever
+overwriting the machine result.
+
+### Authoring
+
+| Behaviour | Status | Evidence |
+| --- | --- | --- |
+| Question catalogue with server-side search, type filter, pagination | ✅ | `GET /questions` (`search`, `question_type`, `topic_id`, `limit`/`offset`); `QuestionCataloguePage.tsx` |
+| Question create/edit with existing fields only | ✅ | `POST /questions`, `PATCH /questions/{id}`; `QuestionEditorPage.tsx` |
+| Client + server validation, duplicate-submit prevention | ✅ | required fields, points/check validation, disabled submit while in flight; `test_learning_authoring_review.py` |
+| Optimistic concurrency on question edit | ✅ | `expected_version`; stale edit returns `409`; `question.version` increments |
+| Author-only answer key | ✅ | `reference_visible=false` for learners; authoring pages refuse to render the form when grading material is withheld |
+| Unsaved-change handling | ✅ | `beforeunload` + confirm-on-cancel (BrowserRouter has no router blocker) |
+| Rubric catalogue scoped to authorable topics | ✅ | `GET /rubrics`; personal topics for their creator, org topics for `faculty`+; `RubricCataloguePage.tsx` |
+| Rubric authoring: ordered criteria, add/edit/remove/up/down | ✅ | `RubricEditorPage.tsx`, `CheckEditor.tsx` (`single` mode) |
+| Points and duplicate-id validation, one deterministic check per criterion | ✅ | client validation + server duplicate-id rejection |
+| Rubric edits create an immutable new version | ✅ | `PATCH /questions/{id}/rubrics/{rubric_id}` with `expected_version`; historical attempts keep their original `rubric_version` |
+
+### Human review
+
+| Behaviour | Status | Evidence |
+| --- | --- | --- |
+| Authorized-only review queue with status/search/pagination | ✅ | `GET /reviews`; empty for learners by design; `ReviewQueuePage.tsx` |
+| Detail: response, criterion, machine result, evidence, history | ✅ | `GET /reviews/{id}`; `ReviewDetailPage.tsx` |
+| Accept or correct score/feedback/decision | ✅ | `POST /reviews/{id}/resolve` |
+| Machine result preserved | ✅ | machine value stays in `points`/`explanation`/`evidence_spans`; human value in `final_points`/`review_*` |
+| Reviewer, time and audit recorded | ✅ | `reviewed_at`, `reviewed_by`, append-only `criterion_reviews` rows + audit event |
+| Single-shot conflict handling | ✅ | `review_revision` + unique `criterion_result_id`; duplicate/stale resolution returns `409` |
+| Attempt score recomputed from effective criterion points | ✅ | `Attempt.score` is final; `machine_score` preserves the deterministic total |
+| Mastery/progress recomputed after review | ❌ by design | documented limitation; review changes the attempt score only |
+
+**Authorization:** question/rubric authoring is gated by the same
+`authorize_topic_access` rule used everywhere else (personal topics to their
+creator, org topics to `faculty`+). Review queue/detail/resolution are scoped to
+topics the caller may author; detail/resolve return `403` for an unauthorized
+reviewer and the queue returns `200` empty for a caller with no authorable
+topics. Cross-tenant question/rubric/review access, unauthorized modification,
+answer-key/evidence leakage, impersonation, invalid scores, duplicate
+submissions and stale revisions all have negative tests in
+`test_learning_authoring_review.py`.
+
+**CI:** Batch C adds 13 backend tests in
+`test_learning_authoring_review.py` and 25 frontend tests across
+`QuestionEditorPage`, `RubricEditorPage`, `RubricCataloguePage`,
+`ReviewQueuePage`, `ReviewDetailPage` and the extended `QuestionDetailPage`.
+Full suites: backend **320 passed, 1 skipped**; frontend **58 passed in 14
+files**. Typecheck, production build, flake8, isort, mypy, bandit, the migration
+check and the production `npm audit` gate are clean.
+
 ## 6. Assessment & grading (RubricLens)
 
 | Feature | Status | Evidence |
 | --- | --- | --- |
-| Question authoring (typed) | ✅ | learning API |
-| Rubric authoring (criteria + max points) | ✅ | learning API |
+| Question authoring (typed) | ✅ | `POST /questions`, `PATCH /questions/{id}`; `QuestionEditorPage.tsx` |
+| Rubric authoring (criteria + max points) | ✅ | `POST /questions/{id}/rubrics`, `PATCH .../rubrics/{rubric_id}`; `RubricEditorPage.tsx` |
+| Question/rubric authoring UI (validation, concurrency, unsaved-change guard) | ✅ | `QuestionEditorPage.tsx`, `RubricEditorPage.tsx`, `RubricCataloguePage.tsx`; `test_learning_authoring_review.py` |
+| Human grading review (accept/correct, machine result preserved) | ✅ | `GET /reviews`, `GET /reviews/{id}`, `POST /reviews/{id}/resolve`; `ReviewQueuePage.tsx`, `ReviewDetailPage.tsx` |
 | Deterministic check: numeric | ✅ | `test_grading.py` |
 | Deterministic check: exact (case-insensitive) | ✅ | `test_grading.py` |
 | Deterministic check: contains all/any | ✅ | `test_grading.py` |
@@ -476,12 +531,13 @@ run `42584800886`.
   PDF renderer. Install the optional `pdf` extra (`pypdfium2`, BSD-3-Clause /
   Apache-2.0) to enable it. Without it, PDFs that require rasterization fail with
   a clear, permanent `pdf_renderer_unavailable` error rather than a wrong result.
-- **Frontend test coverage is component-level.** The React SPA has 33
-  Vitest + Testing Library tests in 9 files, covering route protection,
+- **Frontend test coverage is component-level.** The React SPA has 58
+  Vitest + Testing Library tests in 14 files, covering route protection,
   catalogue empty/error/retry, learner answer-key redaction, attempt submission
   and persisted results, document stage attribution, deletion honesty, segment
-  review, the Phase E shell (active nav, breadcrumbs, account menu, Escape
-  dismissal, collapse persistence, drawer), the knowledge-graph workspace
+  review, question/rubric authoring and validation, the human review queue and
+  detail/decision flow, the Phase E shell (active nav, breadcrumbs, account menu,
+  Escape dismissal, collapse persistence, drawer), the knowledge-graph workspace
   (rendering, selection/details, search/status filters, empty, failure/retry),
   and the overview dashboard (real metrics, provisional-mastery labelling,
   persisted activity, next actions, empty, failure/retry). They mock
