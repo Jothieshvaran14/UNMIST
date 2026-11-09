@@ -318,6 +318,9 @@ or deployment configuration — those remain in the gap matrix. Automated
 accessibility and cross-browser testing are still absent; the shell was checked
 through the accessibility tree and keyboard paths manually.
 
+**CI:** commit `89bfc0abf8f0dff6f2def9f75ef05f471ff83df5` passed all three CI
+jobs (`checks`, `security`, `frontend`) in GitHub Actions run `42575430632`.
+
 ## 6. Assessment & grading (RubricLens)
 
 | Feature | Status | Evidence |

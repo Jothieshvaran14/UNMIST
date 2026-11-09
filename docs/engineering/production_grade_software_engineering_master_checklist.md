@@ -1162,7 +1162,8 @@ are the generic target, not a claim about this repository.
     `pip-audit`), `security` (gitleaks full-history secret scan), and
     `frontend` (typecheck, Vitest component tests, production build, **gating**
     `npm audit --omit=dev --audit-level=high`, informational full audit).
-    The three jobs were verified green on GitHub Actions run `42250874579`.
+    The three jobs were verified green on GitHub Actions run `42575430632`
+    (commit `89bfc0abf8f0dff6f2def9f75ef05f471ff83df5`).
 -   [x] **§3 Database migration validation** — `alembic upgrade head` then
     `scripts/verify_migration.py` (33 tables: migration schema == ORM
     metadata), in CI and locally; upgrade → downgrade → re-upgrade clean.

@@ -63,4 +63,5 @@ repository actually contains and what remains unverified.
 **Status:** implemented and locally verified. Behaviour and evidence are
 recorded in [`feature-status.md`](feature-status.md) §5g; the shell is covered by
 6 new component tests (`AppShell.test.tsx`) and was checked once against a live
-authenticated session. CI verification is recorded with the Batch A commit.
+authenticated session. Batch A commit `89bfc0abf8f0dff6f2def9f75ef05f471ff83df5`
+passed the full CI workflow (run `42575430632`).
