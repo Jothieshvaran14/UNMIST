@@ -23,6 +23,8 @@ import {
   ClipboardCheck,
   FileQuestion,
   ListChecks,
+  Pencil,
+  Plus,
   RefreshCw,
   Send,
   ShieldQuestion,
@@ -73,7 +75,11 @@ function CriterionResultRow({
   result: CriterionResult;
   description: string | undefined;
 }) {
-  const passed = result.points >= result.max_points;
+  // The effective score is the human score when one exists, otherwise the
+  // machine score. Both remain visible so a correction is never hidden.
+  const effective = result.final_points ?? result.points;
+  const passed = effective >= result.max_points;
+  const reviewed = result.final_points !== null;
   return (
     <li className="region-ref">
       <span className="region-ref__page" aria-hidden="true">
@@ -81,13 +87,23 @@ function CriterionResultRow({
       </span>
       <span className="grow">
         <div className="row gap-2 wrap">
-          <strong>{description || result.criterion_id}</strong>
+          <strong>{description || result.criterion_description || result.criterion_id}</strong>
           <Badge tone={passed ? "success" : "warning"}>
-            {formatPoints(result.points)} / {formatPoints(result.max_points)}
+            {formatPoints(effective)} / {formatPoints(result.max_points)}
           </Badge>
           <Badge tone={reviewTone(result.review_status)}>{result.review_status}</Badge>
+          {reviewed && (
+            <span className="text-xs text-muted">
+              machine {formatPoints(result.points)}
+            </span>
+          )}
         </div>
         {result.explanation && <div className="text-sm">{result.explanation}</div>}
+        {result.review_feedback && (
+          <div className="text-sm">
+            <strong>Reviewer feedback:</strong> {result.review_feedback}
+          </div>
+        )}
         {result.evidence_spans.length > 0 && (
           <div className="row gap-2 wrap" style={{ marginTop: 4 }}>
             <span className="text-xs text-muted">Cited from your answer:</span>
@@ -141,6 +157,18 @@ function AttemptResult({
           note={`rubric v${attempt.rubric_version ?? "—"}`}
         />
         <Stat label="Status" value={<Badge tone={attemptTone(attempt.status)}>{attempt.status}</Badge>} />
+        {attempt.machine_score != null && attempt.machine_score !== attempt.score && (
+          <Stat
+            label="Machine score"
+            value={`${formatPoints(attempt.machine_score)} / ${formatPoints(attempt.max_score)}`}
+            note="preserved before human review"
+          />
+        )}
+        <Stat
+          label="Review state"
+          value={<Badge tone={attempt.review_state === "resolved" ? "success" : attempt.review_state === "pending" ? "warning" : "neutral"}>{attempt.review_state}</Badge>}
+          note="human grading review"
+        />
         <Stat
           label="Evaluator"
           value={<span className="mono text-sm">{attempt.evaluator_version}</span>}
@@ -294,6 +322,37 @@ export function QuestionDetailPage() {
           </p>
         </div>
         <div className="page-head__actions">
+          {q.reference_visible && (
+            <>
+              <Link to={`/questions/${encodeURIComponent(q.id)}/edit`}>
+                <Button variant="secondary" icon={<Pencil />}>
+                  Edit question
+                </Button>
+              </Link>
+              {latestRubric ? (
+                <Link
+                  to={`/questions/${encodeURIComponent(q.id)}/rubrics/${encodeURIComponent(
+                    latestRubric.id,
+                  )}/edit`}
+                >
+                  <Button variant="secondary" icon={<ListChecks />}>
+                    Edit rubric
+                  </Button>
+                </Link>
+              ) : (
+                <Link to={`/questions/${encodeURIComponent(q.id)}/rubrics/new`}>
+                  <Button variant="secondary" icon={<Plus />}>
+                    Add rubric
+                  </Button>
+                </Link>
+              )}
+              <Link to="/assessments/review">
+                <Button variant="ghost" icon={<ClipboardCheck />}>
+                  Review queue
+                </Button>
+              </Link>
+            </>
+          )}
           <Link to="/questions">
             <Button variant="ghost" icon={<ArrowLeft />}>
               Catalogue

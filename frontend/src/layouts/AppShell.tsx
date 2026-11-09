@@ -18,12 +18,14 @@ import {
   FileStack,
   Gauge,
   IdCard,
+  ListChecks,
   LogOut,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
   Route,
   Settings2,
+  ShieldCheck,
   X,
 } from "lucide-react";
 import { useAuth } from "@/auth/AuthContext";
@@ -45,8 +47,10 @@ const NAV: NavEntry[] = [
   { to: "/documents", label: "Documents", icon: <FileStack />, group: "Workspace" },
   { to: "/knowledge", label: "Knowledge", icon: <BrainCircuit />, group: "Workspace" },
   { to: "/learntrace", label: "LearnTrace", icon: <Route />, group: "Learning" },
-  { to: "/assessments", label: "Assessments", icon: <ClipboardCheck />, group: "Learning" },
+  { to: "/assessments", label: "Assessments", icon: <ClipboardCheck />, end: true, group: "Learning" },
+  { to: "/assessments/review", label: "Review", icon: <ShieldCheck />, group: "Learning" },
   { to: "/questions", label: "Questions", icon: <FileQuestion />, group: "Learning" },
+  { to: "/rubrics", label: "Rubrics", icon: <ListChecks />, group: "Learning" },
   { to: "/retention", label: "Retention", icon: <BookOpenCheck />, group: "Learning" },
   { to: "/portfolio", label: "Portfolio", icon: <IdCard />, group: "Identity" },
   { to: "/settings", label: "Settings", icon: <Settings2 />, group: "Account" },
@@ -60,9 +64,16 @@ const ROUTE_TITLES: Array<{ match: RegExp; title: string }> = [
   { match: /^\/knowledge$/, title: "Knowledge" },
   { match: /^\/knowledge\/[^/]+$/, title: "Topic detail" },
   { match: /^\/learntrace$/, title: "LearnTrace" },
+  { match: /^\/assessments\/review$/, title: "Review queue" },
+  { match: /^\/assessments\/review\/[^/]+$/, title: "Review detail" },
   { match: /^\/assessments$/, title: "Assessments" },
+  { match: /^\/questions\/new$/, title: "New question" },
+  { match: /^\/questions\/[^/]+\/edit$/, title: "Edit question" },
+  { match: /^\/questions\/[^/]+\/rubrics\/new$/, title: "New rubric" },
+  { match: /^\/questions\/[^/]+\/rubrics\/[^/]+\/edit$/, title: "Edit rubric" },
   { match: /^\/questions$/, title: "Questions" },
   { match: /^\/questions\/[^/]+$/, title: "Question detail" },
+  { match: /^\/rubrics$/, title: "Rubrics" },
   { match: /^\/retention$/, title: "Retention" },
   { match: /^\/portfolio$/, title: "Portfolio" },
   { match: /^\/settings$/, title: "Settings" },
@@ -109,15 +120,42 @@ function crumbsFor(pathname: string): Crumb[] {
             { label: "Topic" },
           ];
     case "questions":
-      return parts.length === 1
-        ? [{ label: "Questions" }]
-        : [
-            { label: "Questions", to: "/questions" },
-            { label: "Question" },
-          ];
+      if (parts.length === 1) return [{ label: "Questions" }];
+      if (parts[1] === "new") {
+        return [{ label: "Questions", to: "/questions" }, { label: "New question" }];
+      }
+      if (parts[2] === "edit") {
+        return [
+          { label: "Questions", to: "/questions" },
+          { label: "Question", to: `/questions/${parts[1]}` },
+          { label: "Edit" },
+        ];
+      }
+      if (parts[2] === "rubrics") {
+        return [
+          { label: "Questions", to: "/questions" },
+          { label: "Question", to: `/questions/${parts[1]}` },
+          { label: parts[3] === "new" ? "New rubric" : "Edit rubric" },
+        ];
+      }
+      return [
+        { label: "Questions", to: "/questions" },
+        { label: "Question" },
+      ];
+    case "rubrics":
+      return [{ label: "Rubrics" }];
     case "learntrace":
       return [{ label: "LearnTrace" }];
     case "assessments":
+      if (parts[1] === "review") {
+        return parts.length === 2
+          ? [{ label: "Assessments", to: "/assessments" }, { label: "Review queue" }]
+          : [
+              { label: "Assessments", to: "/assessments" },
+              { label: "Review queue", to: "/assessments/review" },
+              { label: "Review item" },
+            ];
+      }
       return [{ label: "Assessments" }];
     case "retention":
       return [{ label: "Retention" }];

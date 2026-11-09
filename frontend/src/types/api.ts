@@ -452,6 +452,9 @@ export interface QuestionSummary {
   prompt: string;
   question_type: string;
   created_at: string;
+  /** Additive authoring metadata; neither field carries grading material. */
+  rubric_count: number;
+  latest_rubric_version: number | null;
 }
 
 /**
@@ -494,15 +497,29 @@ export interface EvidenceSpan {
   text: string;
 }
 
-/** `CriterionResultResponse` — one graded rubric criterion. */
+/**
+ * `CriterionResultResponse` — one graded rubric criterion.
+ *
+ * `points`/`explanation`/`evidence_spans`/`confidence` are always the machine
+ * decision. When a human resolves the criterion, `final_points` holds the
+ * human score and `review_status` is `accepted` or `corrected`. Display
+ * `final_points ?? points` as the effective score.
+ */
 export interface CriterionResult {
   criterion_id: string;
+  criterion_description: string | null;
   points: number;
   max_points: number;
   evidence_spans: EvidenceSpan[];
   explanation: string | null;
   confidence: number;
   review_status: string;
+  final_points: number | null;
+  review_decision: string | null;
+  review_feedback: string | null;
+  review_reason: string | null;
+  review_revision: number;
+  reviewed_at: string | null;
 }
 
 /** `AttemptResponse` — a persisted attempt with criterion-level results. */
@@ -515,6 +532,8 @@ export interface Attempt {
   rubric_version: number | null;
   evaluator_version: string;
   submitted_at: string | null;
+  machine_score: number | null;
+  review_state: string;
   criterion_results: CriterionResult[];
 }
 
@@ -529,6 +548,111 @@ export interface AttemptSummary {
   evaluator_version: string;
   submitted_at: string | null;
   created_at: string;
+  review_state: string;
+}
+
+/** `RubricSummaryResponse` — one current rubric in the authoring catalogue. */
+export interface RubricSummary {
+  id: string;
+  question_id: string;
+  question_prompt: string;
+  topic_id: string;
+  version: number;
+  criterion_count: number;
+  total_points: number;
+  checks_visible: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+/** One entry in a criterion's append-only human review history. */
+export interface ReviewHistoryEntry {
+  reviewer_id: string | null;
+  reviewer_display_name: string | null;
+  decision: string;
+  previous_points: number;
+  points: number;
+  feedback: string | null;
+  reason: string | null;
+  created_at: string;
+}
+
+/** `ReviewQueueItemResponse` — one criterion awaiting a human decision. */
+export interface ReviewQueueItem {
+  id: string;
+  attempt_id: string;
+  question_id: string;
+  question_prompt: string;
+  topic_id: string;
+  org_id: string | null;
+  learner_id: string;
+  learner_display_name: string | null;
+  criterion_id: string;
+  criterion_description: string;
+  criterion_max_points: number;
+  machine_points: number;
+  machine_explanation: string | null;
+  confidence: number;
+  review_status: string;
+  submitted_at: string | null;
+  created_at: string;
+  review_revision: number;
+  priority: string;
+}
+
+export interface ReviewEvidence {
+  passage_id: string;
+  document_id: string;
+  document_title: string | null;
+  locator: string | null;
+  text: string;
+  publisher: string | null;
+  license_status: string | null;
+}
+
+export interface ReviewCriterion {
+  id: string;
+  description: string;
+  max_points: number;
+  check: Record<string, unknown>;
+  partial_credit: boolean;
+  acceptable_alternatives: string[];
+}
+
+export interface MachineResult {
+  points: number;
+  max_points: number;
+  evidence_spans: EvidenceSpan[];
+  explanation: string | null;
+  confidence: number;
+  review_status: string;
+}
+
+/** `ReviewDetailResponse` — machine result, human decision and history. */
+export interface ReviewDetail {
+  id: string;
+  attempt_id: string;
+  question_id: string;
+  question_prompt: string;
+  topic_id: string;
+  org_id: string | null;
+  learner_id: string;
+  learner_display_name: string | null;
+  response_text: string | null;
+  criterion: ReviewCriterion;
+  machine: MachineResult;
+  review_status: string;
+  review_revision: number;
+  reviewed_at: string | null;
+  review_history: ReviewHistoryEntry[];
+  evidence: ReviewEvidence[];
+  rubric_version: number | null;
+  evaluator_version: string;
+  submitted_at: string | null;
+  attempt_score: number;
+  attempt_machine_score: number | null;
+  attempt_max_score: number;
+  review_state: string;
 }
 
 /* ------------------------------------------------------------------ */

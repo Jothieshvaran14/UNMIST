@@ -7,12 +7,13 @@
  * model version and evidence count, and labelled as model output rather than a
  * guarantee. Nothing here is generated client-side.
  *
- * Gaps are stated rather than papered over: the API exposes no question
- * catalogue, so the UI cannot start a new attempt.
+ * Gaps are stated rather than papered over. Questions now have a real
+ * catalogue (`/questions`), and authors have a human-review queue
+ * (`/assessments/review`); both are linked here.
  */
 
 import { Link } from "react-router-dom";
-import { Award, Brain, ClipboardList, RefreshCw, Stethoscope } from "lucide-react";
+import { Award, Brain, ClipboardList, ClipboardCheck, RefreshCw, Stethoscope } from "lucide-react";
 import { useAsyncData } from "@/hooks/useAsyncData";
 import { Badge, Button, Card, EmptyState, ErrorState, LoadingRow, ProgressBar } from "@/components/ui";
 import * as api from "@/services/api";
@@ -182,8 +183,8 @@ export function AssessmentsPage() {
             </div>
           )}
           <footer className="card__foot text-xs text-muted">
-            The API has no question-catalogue endpoint, so the UI cannot offer “start a new
-            assessment” — that action is omitted rather than shown as a dead button.
+            Start a new attempt from the question catalogue. Grading is deterministic; criteria
+            flagged for human judgment appear in the review queue for topic authors.
           </footer>
         </Card>
       </div>
@@ -220,11 +221,21 @@ function Header({ onRetry, refreshing }: { onRetry: () => void; refreshing: bool
         </p>
       </div>
       <div className="page-head__actions">
+        <Link to="/questions">
+          <Button variant="secondary" icon={<ClipboardList />}>
+            Question catalogue
+          </Button>
+        </Link>
+        <Link to="/assessments/review">
+          <Button variant="secondary" icon={<ClipboardCheck />}>
+            Review queue
+          </Button>
+        </Link>
         <Button variant="ghost" onClick={onRetry} icon={<RefreshCw />} disabled={refreshing}>
           Refresh
         </Button>
         <Link to="/documents">
-          <Button variant="secondary">Go to documents</Button>
+          <Button variant="ghost">Go to documents</Button>
         </Link>
       </div>
     </div>

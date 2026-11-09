@@ -45,6 +45,8 @@ const question: Question = {
   reference_answer: "SECRET-REFERENCE-ANSWER",
   checks: [{ kind: "numeric", expected: 4 }],
   reference_visible: false,
+  rubric_count: 1,
+  latest_rubric_version: 1,
 };
 
 const topic = {
@@ -95,18 +97,28 @@ const gradedAttempt: Attempt = {
   rubric_version: 1,
   evaluator_version: "deterministic-rubriclens-v1",
   submitted_at: "2026-01-01T00:05:00Z",
+  machine_score: 3,
+  review_state: "none",
   criterion_results: [
     {
       criterion_id: "answer",
+      criterion_description: "States the correct sum",
       points: 2,
       max_points: 2,
       evidence_spans: [{ start: 6, end: 7, text: "4" }],
       explanation: "Closest value 4.0 vs expected 4",
       confidence: 0.9,
       review_status: "auto",
+      final_points: null,
+      review_decision: null,
+      review_feedback: null,
+      review_reason: null,
+      review_revision: 0,
+      reviewed_at: null,
     },
     {
       criterion_id: "method",
+      criterion_description: "Explains the reasoning with both operands",
       points: 1,
       max_points: 1,
       evidence_spans: [
@@ -116,6 +128,12 @@ const gradedAttempt: Attempt = {
       explanation: "All required elements present",
       confidence: 1,
       review_status: "auto",
+      final_points: null,
+      review_decision: null,
+      review_feedback: null,
+      review_reason: null,
+      review_revision: 0,
+      reviewed_at: null,
     },
   ],
 };
@@ -183,6 +201,7 @@ describe("QuestionDetailPage", () => {
             evaluator_version: "deterministic-rubriclens-v1",
             submitted_at: "2026-01-01T00:05:00Z",
             created_at: "2026-01-01T00:00:00Z",
+            review_state: "none",
           },
         ],
         total: 1,
@@ -218,5 +237,65 @@ describe("QuestionDetailPage", () => {
     expect(screen.getByText("Attempt disabled")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /submit for grading/i })).toBeDisabled();
     expect(createAttempt).not.toHaveBeenCalled();
+  });
+
+  it("shows author actions only when the server marks the grading key visible", async () => {
+    getQuestion.mockResolvedValue({
+      ...question,
+      reference_visible: true,
+      reference_answer: "4",
+    });
+
+    renderPage();
+
+    expect(await screen.findByRole("link", { name: /edit question/i })).toHaveAttribute(
+      "href",
+      "/questions/q1/edit",
+    );
+    expect(screen.getByRole("link", { name: /edit rubric/i })).toHaveAttribute(
+      "href",
+      "/questions/q1/rubrics/r1/edit",
+    );
+    expect(screen.getByRole("link", { name: /review queue/i })).toHaveAttribute(
+      "href",
+      "/assessments/review",
+    );
+  });
+
+  it("displays the human score as effective while preserving the machine score", async () => {
+    const reviewed: Attempt = {
+      ...gradedAttempt,
+      score: 2,
+      review_state: "resolved",
+      criterion_results: [
+        {
+          ...gradedAttempt.criterion_results[0],
+          points: 2,
+          final_points: 1,
+          review_status: "corrected",
+          review_feedback: "The explanation is incomplete.",
+        },
+        gradedAttempt.criterion_results[1],
+      ],
+    };
+    createAttempt.mockResolvedValue({
+      ...reviewed,
+      status: "in_progress",
+      score: 0,
+      submitted_at: null,
+      criterion_results: [],
+    });
+    submitAttempt.mockResolvedValue(reviewed);
+
+    const user = userEvent.setup();
+    renderPage();
+
+    const textarea = await screen.findByLabelText(/response/i);
+    await user.type(textarea, "It is 4.");
+    await user.click(screen.getByRole("button", { name: /submit for grading/i }));
+
+    expect(await screen.findByText("1 / 2")).toBeInTheDocument();
+    expect(screen.getByText("machine 2")).toBeInTheDocument();
+    expect(screen.getByText(/The explanation is incomplete/i)).toBeInTheDocument();
   });
 });

@@ -6,17 +6,22 @@
  * `QuestionSummaryResponse`, which by contract never carries the answer key —
  * the UI states that rather than pretending the key does not exist.
  *
- * An optional `?topic_id=` filter narrows the list to one topic.
+ * Filters:
+ *   - `?topic_id=` narrows the list to one topic;
+ *   - `search` and `question_type` are server-side filters;
+ *   - pagination uses the API's real `limit`/`offset`/`total`.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
   FileQuestion,
+  Plus,
   RefreshCw,
+  Search,
 } from "lucide-react";
 import { useAsyncData } from "@/hooks/useAsyncData";
 import {
@@ -32,6 +37,14 @@ import * as api from "@/services/api";
 
 const PAGE_SIZE = 20;
 
+const QUESTION_TYPES = [
+  "short_answer",
+  "numeric",
+  "code",
+  "essay",
+  "multiple_choice",
+] as const;
+
 function formatDate(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString();
@@ -40,22 +53,42 @@ function formatDate(value: string): string {
 export function QuestionCataloguePage() {
   const [searchParams] = useSearchParams();
   const topicId = searchParams.get("topic_id") ?? undefined;
+
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
+  const [questionType, setQuestionType] = useState("");
   const [offset, setOffset] = useState(0);
 
-  // A different topic filter is a different list; start from its first page.
+  // A different filter is a different list; start from its first page.
   useEffect(() => {
     setOffset(0);
-  }, [topicId]);
+  }, [topicId, search, questionType]);
 
   const questions = useAsyncData(
-    (signal) => api.listQuestions({ topic_id: topicId, limit: PAGE_SIZE, offset }, signal),
-    [topicId, offset],
+    (signal) =>
+      api.listQuestions(
+        {
+          topic_id: topicId,
+          search: search || undefined,
+          question_type: questionType || undefined,
+          limit: PAGE_SIZE,
+          offset,
+        },
+        signal,
+      ),
+    [topicId, search, questionType, offset],
   );
 
   const total = questions.data?.total ?? 0;
   const shown = questions.data?.items.length ?? 0;
   const hasPrevious = offset > 0;
   const hasNext = offset + shown < total;
+  const filtered = Boolean(topicId || search || questionType);
+
+  function applySearch(event: FormEvent) {
+    event.preventDefault();
+    setSearch(searchInput.trim());
+  }
 
   return (
     <>
@@ -69,6 +102,11 @@ export function QuestionCataloguePage() {
           </p>
         </div>
         <div className="page-head__actions">
+          <Link to="/questions/new">
+            <Button variant="primary" icon={<Plus />}>
+              New question
+            </Button>
+          </Link>
           <Link to="/knowledge">
             <Button variant="ghost" icon={<ArrowLeft />}>
               Knowledge
@@ -88,15 +126,61 @@ export function QuestionCataloguePage() {
       <div className="stack gap-5">
         <Alert tone="info" title="What the catalogue does and does not show">
           Listings never include the reference answer or grading checks. Open a question to read
-          its prompt, provenance and rubric; the answer key is shown only to the topic's authors.
+          its prompt, provenance and rubric; the answer key is shown only to the topic&apos;s
+          authors.
         </Alert>
 
-        {topicId && (
-          <p className="text-sm text-muted">
-            Filtered to topic <span className="mono">{topicId}</span>.{" "}
-            <Link to="/questions">Clear filter</Link>
-          </p>
-        )}
+        <Card title="Find a question" icon={<Search />}>
+          <form className="row gap-2 wrap" onSubmit={applySearch} role="search">
+            <div className="input-group" style={{ flex: 1, minWidth: 220 }}>
+              <Search aria-hidden="true" />
+              <input
+                className="input"
+                type="search"
+                value={searchInput}
+                onChange={(event) => setSearchInput(event.target.value)}
+                placeholder="Search by prompt."
+                aria-label="Search questions by prompt"
+              />
+            </div>
+            <select
+              className="input"
+              value={questionType}
+              onChange={(event) => setQuestionType(event.target.value)}
+              aria-label="Filter by question type"
+              style={{ maxWidth: 200 }}
+            >
+              <option value="">All types</option>
+              {QUESTION_TYPES.map((type) => (
+                <option key={type} value={type}>
+                  {type.replace("_", " ")}
+                </option>
+              ))}
+            </select>
+            <Button type="submit" variant="secondary">
+              Search
+            </Button>
+            {filtered && (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  setSearchInput("");
+                  setSearch("");
+                  setQuestionType("");
+                }}
+              >
+                Clear filters
+              </Button>
+            )}
+          </form>
+          {topicId && (
+            <p className="text-sm text-muted" style={{ marginBottom: 0 }}>
+              Filtered to topic <span className="mono">{topicId}</span>.{" "}
+              <Link to="/questions">Clear topic filter</Link>
+            </p>
+          )}
+        </Card>
 
         {questions.initialLoading ? (
           <div className="card card--pad">
@@ -110,11 +194,31 @@ export function QuestionCataloguePage() {
           <div className="card card--pad">
             <EmptyState
               icon={<FileQuestion />}
-              title="No questions available"
+              title={filtered ? "No question matches those filters" : "No questions available"}
               description={
-                topicId
-                  ? "No question is visible for this topic. Questions are authored through the assessment API."
-                  : "No question is visible to your account yet. Once one is authored in a topic you can read, it appears here."
+                filtered
+                  ? "Clear the search and type filters to see the full catalogue."
+                  : "No question is visible to your account yet. Create one in a topic you author, and it appears here."
+              }
+              action={
+                filtered ? (
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setSearchInput("");
+                      setSearch("");
+                      setQuestionType("");
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                ) : (
+                  <Link to="/questions/new">
+                    <Button variant="primary" icon={<Plus />}>
+                      New question
+                    </Button>
+                  </Link>
+                )
               }
             />
           </div>
@@ -141,6 +245,11 @@ export function QuestionCataloguePage() {
                       <span className="doc-row__meta">
                         <span className="mono">{question.question_type}</span>
                         <span>v{question.version}</span>
+                        <span>
+                          {question.rubric_count > 0
+                            ? `rubric v${question.latest_rubric_version}`
+                            : "no rubric"}
+                        </span>
                         <span>created {formatDate(question.created_at)}</span>
                       </span>
                     </span>

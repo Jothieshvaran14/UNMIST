@@ -9,9 +9,16 @@
  *   /knowledge                 Knowledge Map
  *   /knowledge/:topicId        Topic detail: sources, passages, questions
  *   /questions                 Question catalogue
+ *   /questions/new             Author a question
  *   /questions/:questionId     Question, rubric, attempt and results
+ *   /questions/:questionId/edit                    Edit a question
+ *   /questions/:questionId/rubrics/new             Author a rubric
+ *   /questions/:questionId/rubrics/:rubricId/edit  New rubric version
+ *   /rubrics                   Rubric authoring catalogue
  *   /learntrace                Prerequisite-gap diagnosis
  *   /assessments               Assessments
+ *   /assessments/review        Human grading review queue
+ *   /assessments/review/:id    Review detail and decision
  *   /retention                 Retention
  *   /portfolio                 Portfolio (private, publish explicitly)
  *   /settings                  Settings
@@ -47,6 +54,21 @@ const QuestionCataloguePage = lazy(() =>
 );
 const QuestionDetailPage = lazy(() =>
   import("@/pages/QuestionDetailPage").then((m) => ({ default: m.QuestionDetailPage })),
+);
+const QuestionEditorPage = lazy(() =>
+  import("@/pages/QuestionEditorPage").then((m) => ({ default: m.QuestionEditorPage })),
+);
+const RubricCataloguePage = lazy(() =>
+  import("@/pages/RubricCataloguePage").then((m) => ({ default: m.RubricCataloguePage })),
+);
+const RubricEditorPage = lazy(() =>
+  import("@/pages/RubricEditorPage").then((m) => ({ default: m.RubricEditorPage })),
+);
+const ReviewQueuePage = lazy(() =>
+  import("@/pages/ReviewQueuePage").then((m) => ({ default: m.ReviewQueuePage })),
+);
+const ReviewDetailPage = lazy(() =>
+  import("@/pages/ReviewDetailPage").then((m) => ({ default: m.ReviewDetailPage })),
 );
 const AssessmentsPage = lazy(() =>
   import("@/pages/AssessmentsPage").then((m) => ({ default: m.AssessmentsPage })),
@@ -126,9 +148,19 @@ function AppRoutes() {
           <Route path="/knowledge" element={<KnowledgePage />} />
           <Route path="/knowledge/:topicId" element={<TopicDetailPage />} />
           <Route path="/questions" element={<QuestionCataloguePage />} />
+          <Route path="/questions/new" element={<QuestionEditorPage />} />
           <Route path="/questions/:questionId" element={<QuestionDetailPage />} />
+          <Route path="/questions/:questionId/edit" element={<QuestionEditorPage />} />
+          <Route path="/questions/:questionId/rubrics/new" element={<RubricEditorPage />} />
+          <Route
+            path="/questions/:questionId/rubrics/:rubricId/edit"
+            element={<RubricEditorPage />}
+          />
+          <Route path="/rubrics" element={<RubricCataloguePage />} />
           <Route path="/learntrace" element={<LearnTracePage />} />
           <Route path="/assessments" element={<AssessmentsPage />} />
+          <Route path="/assessments/review" element={<ReviewQueuePage />} />
+          <Route path="/assessments/review/:reviewId" element={<ReviewDetailPage />} />
           <Route path="/retention" element={<RetentionPage />} />
           <Route path="/portfolio" element={<PortfolioPage />} />
           <Route path="/settings" element={<SettingsPage />} />

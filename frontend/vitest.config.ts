@@ -20,5 +20,10 @@ export default defineConfig({
     css: false,
     restoreMocks: true,
     clearMocks: true,
+    // The component suite drives real user-event interactions across many
+    // files in parallel. CI machines are slower than a developer laptop, so
+    // allow a generous per-test budget rather than weakening assertions.
+    testTimeout: 15000,
+    hookTimeout: 15000,
   },
 });

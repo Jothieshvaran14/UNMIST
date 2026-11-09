@@ -43,6 +43,8 @@ describe("QuestionCataloguePage", () => {
           prompt: "What is 2 + 2? Explain how you know.",
           question_type: "short_answer",
           created_at: "2026-01-01T00:00:00Z",
+          rubric_count: 1,
+          latest_rubric_version: 1,
         },
       ],
       total: 1,

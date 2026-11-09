@@ -32,8 +32,12 @@ import type {
   Question,
   QuestionSummary,
   RegisterRequest,
+  ReviewDetail,
   ReviewItem,
+  ReviewQueueItem,
   Rubric,
+  RubricCriterion,
+  RubricSummary,
   SegmentReviewRequest,
   SegmentReviewResponse,
   SegmentationStatus,
@@ -326,12 +330,20 @@ export function listTopicPassages(
 
 /** `GET /v1/questions` — the catalogue the caller may browse (no answer key). */
 export function listQuestions(
-  params: { topic_id?: string; limit?: number; offset?: number } = {},
+  params: {
+    topic_id?: string;
+    search?: string;
+    question_type?: string;
+    limit?: number;
+    offset?: number;
+  } = {},
   signal?: AbortSignal,
 ): Promise<Page<QuestionSummary>> {
   return request<Page<QuestionSummary>>(`${V1}/questions`, {
     query: {
       topic_id: params.topic_id,
+      search: params.search,
+      question_type: params.question_type,
       limit: params.limit ?? 20,
       offset: params.offset ?? 0,
     },
@@ -344,12 +356,160 @@ export function getQuestion(questionId: string, signal?: AbortSignal): Promise<Q
   return request<Question>(`${V1}/questions/${encodeURIComponent(questionId)}`, { signal });
 }
 
+export interface QuestionCreateInput {
+  org_id?: string;
+  topic_id: string;
+  objective_id?: string | null;
+  prompt: string;
+  question_type: string;
+  reference_answer?: string | null;
+  checks?: Array<Record<string, unknown>>;
+}
+
+export interface QuestionUpdateInput {
+  org_id?: string;
+  expected_version: number;
+  topic_id?: string;
+  objective_id?: string | null;
+  prompt?: string;
+  question_type?: string;
+  reference_answer?: string | null;
+  checks?: Array<Record<string, unknown>>;
+}
+
+/** `POST /v1/questions` — create an authorized question (201). */
+export function createQuestion(
+  payload: QuestionCreateInput,
+  signal?: AbortSignal,
+): Promise<Question> {
+  return request<Question>(`${V1}/questions`, {
+    method: "POST",
+    body: payload,
+    signal,
+  });
+}
+
+/** `PATCH /v1/questions/{id}` — optimistic, versioned update. */
+export function updateQuestion(
+  questionId: string,
+  payload: QuestionUpdateInput,
+  signal?: AbortSignal,
+): Promise<Question> {
+  return request<Question>(`${V1}/questions/${encodeURIComponent(questionId)}`, {
+    method: "PATCH",
+    body: payload,
+    signal,
+  });
+}
+
 /** `GET /v1/questions/{id}/rubrics` — newest version first. */
 export function listRubrics(questionId: string, signal?: AbortSignal): Promise<Rubric[]> {
   return request<Rubric[]>(
     `${V1}/questions/${encodeURIComponent(questionId)}/rubrics`,
     { signal },
   );
+}
+
+export interface RubricCriteriaInput {
+  criteria: RubricCriterion[];
+  org_id?: string;
+}
+
+/** `POST /v1/questions/{id}/rubrics` — create rubric version 1 (201). */
+export function createRubric(
+  questionId: string,
+  payload: RubricCriteriaInput,
+  signal?: AbortSignal,
+): Promise<Rubric> {
+  return request<Rubric>(
+    `${V1}/questions/${encodeURIComponent(questionId)}/rubrics`,
+    { method: "POST", body: payload, signal },
+  );
+}
+
+/** `PATCH /v1/questions/{id}/rubrics/{rubricId}` — create a new version. */
+export function updateRubric(
+  questionId: string,
+  rubricId: string,
+  payload: RubricCriteriaInput & { expected_version: number },
+  signal?: AbortSignal,
+): Promise<Rubric> {
+  return request<Rubric>(
+    `${V1}/questions/${encodeURIComponent(questionId)}/rubrics/${encodeURIComponent(rubricId)}`,
+    { method: "PATCH", body: payload, signal },
+  );
+}
+
+/** `GET /v1/rubrics` — current rubrics in authorable topics. */
+export function listRubricCatalogue(
+  params: { search?: string; question_id?: string; limit?: number; offset?: number } = {},
+  signal?: AbortSignal,
+): Promise<Page<RubricSummary>> {
+  return request<Page<RubricSummary>>(`${V1}/rubrics`, {
+    query: {
+      search: params.search,
+      question_id: params.question_id,
+      limit: params.limit ?? 20,
+      offset: params.offset ?? 0,
+    },
+    signal,
+  });
+}
+
+/** `GET /v1/rubrics/{id}` — one rubric version (authoring only). */
+export function getRubric(rubricId: string, signal?: AbortSignal): Promise<Rubric> {
+  return request<Rubric>(`${V1}/rubrics/${encodeURIComponent(rubricId)}`, { signal });
+}
+
+/* ---------------------- human grading review --------------------- */
+
+/** `GET /v1/reviews` — criteria awaiting or carrying a human decision. */
+export function listReviews(
+  params: {
+    status?: "pending" | "resolved" | "all";
+    question_id?: string;
+    search?: string;
+    limit?: number;
+    offset?: number;
+  } = {},
+  signal?: AbortSignal,
+): Promise<Page<ReviewQueueItem>> {
+  return request<Page<ReviewQueueItem>>(`${V1}/reviews`, {
+    query: {
+      status: params.status ?? "pending",
+      question_id: params.question_id,
+      search: params.search,
+      limit: params.limit ?? 20,
+      offset: params.offset ?? 0,
+    },
+    signal,
+  });
+}
+
+/** `GET /v1/reviews/{id}` — machine result, response, criterion and history. */
+export function getReview(reviewId: string, signal?: AbortSignal): Promise<ReviewDetail> {
+  return request<ReviewDetail>(`${V1}/reviews/${encodeURIComponent(reviewId)}`, { signal });
+}
+
+export interface ReviewResolveInput {
+  decision: "accept" | "correct";
+  score?: number;
+  feedback?: string;
+  reason?: string;
+  expected_revision: number;
+}
+
+/** `POST /v1/reviews/{id}/resolve` — accept or correct exactly once. */
+export function resolveReview(
+  reviewId: string,
+  payload: ReviewResolveInput,
+  signal?: AbortSignal,
+): Promise<ReviewDetail> {
+  return request<ReviewDetail>(`${V1}/reviews/${encodeURIComponent(reviewId)}/resolve`, {
+    method: "POST",
+    body: payload,
+    signal,
+  });
 }
 
 /* --------------------------- attempts ---------------------------- */
