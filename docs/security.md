@@ -198,6 +198,34 @@ Implemented in `services/knowledge/retrieval.py`, tested in
   *scheduled* retention enforcement, and no PII export/erasure endpoint (see
   above). Erasure on PostgreSQL is unvalidated.
 
+## Frontend / UI (Phase E Batch A)
+
+The Batch A change is presentation and shell behaviour; it adds no API surface
+and no new data exposure. The security-relevant properties are:
+
+- **Tokens stay in memory for the session.** The sign-in page states this
+  explicitly, and the shell never writes an access or refresh token to
+  `localStorage`. The only persisted browser value is the non-sensitive sidebar
+  collapse preference (`unmist.sidebar.collapsed`), which is read inside a
+  `try/catch` so a blocked storage API cannot break navigation.
+- **The account menu is not a privilege boundary.** Settings, Portfolio, and
+  Sign out are ordinary links/actions; every route and every API call is still
+  authorized server-side. Hiding a control is never used as an access control.
+- **No secrets or internals in the UI.** The shell renders the signed-in user's
+  own name/email and their first organization membership only; it does not
+  display storage keys, tokens, stack traces, or another tenant's data.
+- **Honest failure states.** The connectivity indicator calls the real
+  `GET /v1/health` and shows `API unreachable` / `API error` with a manual retry
+  rather than claiming connectivity it has not verified.
+- **Keyboard and focus handling.** The mobile drawer and account menu close on
+  Escape and return focus to their trigger; the shell exposes a skip link and
+  labelled navigation/breadcrumb landmarks.
+
+**Limitations:** there is no automated accessibility or cross-browser suite, and
+the dark theme was checked through the accessibility tree and computed styles,
+not a pixel-level visual regression suite. CSP, SRI, and security-header
+configuration remain deployment concerns (Batch E).
+
 ## Code sandbox
 
 Implemented in `services/learning/sandbox.py`:

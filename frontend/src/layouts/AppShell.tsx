@@ -1,17 +1,18 @@
 /**
- * Application shell: dark ink sidebar, light workspace, responsive drawer.
+ * Application shell: evergreen sidebar, dark workspace, responsive drawer.
  *
  * Desktop keeps a persistent left navigation with an explicit current-page
- * indicator; below 900px the sidebar collapses into a focus-trapped drawer
- * with a scrim so primary actions stay reachable without horizontal scroll.
+ * indicator and a user-controlled collapse state (persisted locally). Below
+ * 900px the sidebar becomes a focus-trapped drawer with a scrim. The account
+ * control opens a small menu rather than signing out on a single click.
  */
 
 import { useEffect, useRef, useState } from "react";
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   BookOpenCheck,
   BrainCircuit,
-  ChevronRight,
+  ChevronDown,
   ClipboardCheck,
   FileQuestion,
   FileStack,
@@ -19,6 +20,8 @@ import {
   IdCard,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Route,
   Settings2,
   X,
@@ -65,8 +68,66 @@ const ROUTE_TITLES: Array<{ match: RegExp; title: string }> = [
   { match: /^\/settings$/, title: "Settings" },
 ];
 
+interface Crumb {
+  label: string;
+  to?: string;
+}
+
 function titleFor(pathname: string): string {
   return ROUTE_TITLES.find((entry) => entry.match.test(pathname))?.title ?? "Unmist";
+}
+
+/**
+ * Breadcrumbs are derived from the real route structure. Parent links only
+ * point at routes that exist; a detail page whose title is not yet loaded is
+ * labelled generically rather than guessed.
+ */
+function crumbsFor(pathname: string): Crumb[] {
+  if (pathname === "/") return [{ label: "Overview" }];
+  const parts = pathname.split("/").filter(Boolean);
+  const root = parts[0];
+
+  switch (root) {
+    case "documents":
+      if (parts.length === 1) return [{ label: "Documents" }];
+      if (parts[2] === "segments") {
+        return [
+          { label: "Documents", to: "/documents" },
+          { label: "Document", to: `/documents/${parts[1]}` },
+          { label: "Segment review" },
+        ];
+      }
+      return [
+        { label: "Documents", to: "/documents" },
+        { label: "Document" },
+      ];
+    case "knowledge":
+      return parts.length === 1
+        ? [{ label: "Knowledge" }]
+        : [
+            { label: "Knowledge", to: "/knowledge" },
+            { label: "Topic" },
+          ];
+    case "questions":
+      return parts.length === 1
+        ? [{ label: "Questions" }]
+        : [
+            { label: "Questions", to: "/questions" },
+            { label: "Question" },
+          ];
+    case "learntrace":
+      return [{ label: "LearnTrace" }];
+    case "assessments":
+      return [{ label: "Assessments" }];
+    case "retention":
+      return [{ label: "Retention" }];
+    case "portfolio":
+      return [{ label: "Portfolio" }];
+    case "settings":
+      return [{ label: "Settings" }];
+    default:
+      return [{ label: titleFor(pathname) }];
+  }
 }
 
 function initials(name: string | null | undefined, email: string): string {
@@ -76,18 +137,40 @@ function initials(name: string | null | undefined, email: string): string {
   return (parts[0]?.[0] ?? "?") + (parts[1]?.[0] ?? "");
 }
 
+const COLLAPSE_KEY = "unmist.sidebar.collapsed";
+
+function readCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(COLLAPSE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function AppShell() {
   const { user, signOut } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [accountOpen, setAccountOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
+  const accountWrapRef = useRef<HTMLDivElement>(null);
+  const accountButtonRef = useRef<HTMLButtonElement>(null);
 
-  // Close the mobile drawer whenever navigation happens.
+  const crumbs = crumbsFor(location.pathname);
+  const title = crumbs[crumbs.length - 1]?.label ?? "Unmist";
+
+  // Close transient navigation surfaces whenever the route changes.
   useEffect(() => {
     setDrawerOpen(false);
+    setAccountOpen(false);
   }, [location.pathname]);
+
+  useEffect(() => {
+    document.title = `${title} · Unmist`;
+  }, [title]);
 
   // Escape closes the drawer; focus returns to the toggle button.
   useEffect(() => {
@@ -104,20 +187,53 @@ export function AppShell() {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [drawerOpen]);
 
+  // Account menu: Escape, outside click, and focus return.
+  useEffect(() => {
+    if (!accountOpen) return undefined;
+    const onPointerDown = (event: MouseEvent) => {
+      if (!accountWrapRef.current?.contains(event.target as Node)) {
+        setAccountOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setAccountOpen(false);
+        accountButtonRef.current?.focus();
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [accountOpen]);
+
   const groups = NAV.reduce<Record<string, NavEntry[]>>((acc, entry) => {
     (acc[entry.group] ??= []).push(entry);
     return acc;
   }, {});
 
   const handleSignOut = async () => {
+    setAccountOpen(false);
     await signOut();
     navigate("/login", { replace: true });
   };
 
-  const title = titleFor(location.pathname);
+  const toggleCollapsed = () => {
+    setCollapsed((previous) => {
+      const next = !previous;
+      try {
+        window.localStorage.setItem(COLLAPSE_KEY, next ? "1" : "0");
+      } catch {
+        // A blocked storage API must not break navigation.
+      }
+      return next;
+    });
+  };
 
   return (
-    <div className="app">
+    <div className={`app ${collapsed ? "is-collapsed" : ""}`.trim()}>
       <a className="skip-link" href="#main-content">
         Skip to main content
       </a>
@@ -130,32 +246,32 @@ export function AppShell() {
         aria-label="Primary navigation"
       >
         <div className="brand">
-          <span className="brand__mark" aria-hidden="true">
-            {/* Trace mark: three linked nodes — knowledge with provenance. */}
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <circle cx="12" cy="5.5" r="2.5" />
-              <circle cx="5.5" cy="18" r="2.5" />
-              <circle cx="18.5" cy="18" r="2.5" />
-              <path d="M7.6 16.2 10.4 7.9" />
-              <path d="M16.4 16.2 13.6 7.9" />
-              <path d="M8 18h8" />
-            </svg>
-          </span>
-          <span>
-            <span className="brand__name">Unmist</span>
-            <br />
-            <span className="brand__tag">Traceable knowledge</span>
-          </span>
+          <Link to="/" className="brand__link" aria-label="Unmist home">
+            <span className="brand__mark" aria-hidden="true">
+              {/* Trace mark: three linked nodes — knowledge with provenance. */}
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <circle cx="12" cy="5.5" r="2.5" />
+                <circle cx="5.5" cy="18" r="2.5" />
+                <circle cx="18.5" cy="18" r="2.5" />
+                <path d="M7.6 16.2 10.4 7.9" />
+                <path d="M16.4 16.2 13.6 7.9" />
+                <path d="M8 18h8" />
+              </svg>
+            </span>
+            <span className="brand__text">
+              <span className="brand__name">Unmist</span>
+              <span className="brand__tag">Traceable knowledge</span>
+            </span>
+          </Link>
           <button
-            className="btn btn--ghost btn--sm btn--icon menu-toggle"
-            style={{ marginLeft: "auto", color: "#fff" }}
+            className="btn btn--ghost btn--sm btn--icon menu-toggle sidebar__close"
             onClick={() => setDrawerOpen(false)}
             aria-label="Close navigation"
           >
@@ -163,7 +279,7 @@ export function AppShell() {
           </button>
         </div>
 
-        <nav className="nav">
+        <nav className="nav" aria-label="Workspace navigation">
           {Object.entries(groups).map(([group, entries]) => (
             <div key={group}>
               <div className="nav__section">{group}</div>
@@ -172,12 +288,11 @@ export function AppShell() {
                   key={entry.to}
                   to={entry.to}
                   end={entry.end}
-                  className={({ isActive }) =>
-                    `nav__item ${isActive ? "is-active" : ""}`.trim()
-                  }
+                  title={entry.label}
+                  className={({ isActive }) => `nav__item ${isActive ? "is-active" : ""}`.trim()}
                 >
                   {entry.icon}
-                  <span>{entry.label}</span>
+                  <span className="nav__label">{entry.label}</span>
                 </NavLink>
               ))}
             </div>
@@ -185,22 +300,76 @@ export function AppShell() {
         </nav>
 
         <div className="sidebar__foot">
-          <button className="account" onClick={handleSignOut} title="Sign out">
-            <span className="account__avatar" aria-hidden="true">
-              {initials(user?.display_name, user?.email ?? "")}
-            </span>
-            <span className="account__meta">
-              <span className="account__name">
-                {user?.display_name || user?.email || "Signed in"}
-              </span>
-              <span className="account__role">
-                {user?.organizations?.[0]?.role
-                  ? `${user.organizations[0].org_name} · ${user.organizations[0].role}`
-                  : "Sign out"}
-              </span>
-            </span>
-            <LogOut aria-hidden="true" />
+          <button
+            className="sidebar__collapse"
+            onClick={toggleCollapsed}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-expanded={!collapsed}
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          >
+            {collapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
+            <span className="sidebar__collapse-label">Collapse</span>
           </button>
+
+          <div className="account-wrap" ref={accountWrapRef}>
+            <button
+              className="account"
+              onClick={() => setAccountOpen((open) => !open)}
+              aria-haspopup="menu"
+              aria-expanded={accountOpen}
+              aria-controls="account-menu"
+              ref={accountButtonRef}
+              aria-label="Account menu"
+              title="Account menu"
+            >
+              <span className="account__avatar" aria-hidden="true">
+                {initials(user?.display_name, user?.email ?? "")}
+              </span>
+              <span className="account__meta">
+                <span className="account__name">
+                  {user?.display_name || user?.email || "Signed in"}
+                </span>
+                <span className="account__role">
+                  {user?.organizations?.[0]?.role
+                    ? `${user.organizations[0].org_name} · ${user.organizations[0].role}`
+                    : "Account"}
+                </span>
+              </span>
+              <ChevronDown className="account__chevron" aria-hidden="true" />
+            </button>
+
+            {accountOpen && (
+              <div className="account-menu" id="account-menu" role="menu" aria-label="Account">
+                <div className="account-menu__head">
+                  <span className="account__avatar" aria-hidden="true">
+                    {initials(user?.display_name, user?.email ?? "")}
+                  </span>
+                  <span className="account-menu__identity">
+                    <span className="account-menu__name">
+                      {user?.display_name || "Signed in"}
+                    </span>
+                    <span className="account-menu__email">{user?.email ?? ""}</span>
+                  </span>
+                </div>
+                <Link className="account-menu__item" role="menuitem" to="/settings">
+                  <Settings2 aria-hidden="true" />
+                  Settings
+                </Link>
+                <Link className="account-menu__item" role="menuitem" to="/portfolio">
+                  <IdCard aria-hidden="true" />
+                  Portfolio
+                </Link>
+                <button
+                  className="account-menu__item account-menu__item--danger"
+                  role="menuitem"
+                  onClick={handleSignOut}
+                >
+                  <LogOut aria-hidden="true" />
+                  Sign out
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </aside>
 
@@ -217,18 +386,28 @@ export function AppShell() {
             <Menu />
           </Button>
 
-          <div className="topbar__crumb">
-            <span>Unmist</span>
-            <ChevronRight aria-hidden="true" />
-            <strong>{title}</strong>
-          </div>
+          <nav className="crumbs" aria-label="Breadcrumb">
+            <ol>
+              <li>
+                <Link to="/">Unmist</Link>
+              </li>
+              {crumbs.map((crumb, index) => {
+                const current = index === crumbs.length - 1;
+                return (
+                  <li key={`${crumb.label}-${index}`}>
+                    {crumb.to && !current ? (
+                      <Link to={crumb.to}>{crumb.label}</Link>
+                    ) : (
+                      <span aria-current={current ? "page" : undefined}>{crumb.label}</span>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          </nav>
 
           <div className="topbar__right">
             <ConnectionIndicator />
-            <span className="conn-dot" title="Signed in as">
-              <span className="conn-dot__dot" aria-hidden="true" />
-              {user?.email ?? "Signed in"}
-            </span>
           </div>
         </header>
 
@@ -285,7 +464,12 @@ function ConnectionIndicator() {
   }
 
   return (
-    <span className="conn-dot conn-dot--ok" role="status" aria-live="polite" title={`API v${health.data.version} · ${health.data.environment}`}>
+    <span
+      className="conn-dot conn-dot--ok"
+      role="status"
+      aria-live="polite"
+      title={`API v${health.data.version} · ${health.data.environment}`}
+    >
       <span className="conn-dot__dot" aria-hidden="true" />
       API connected
     </span>

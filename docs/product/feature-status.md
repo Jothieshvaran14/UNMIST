@@ -12,14 +12,17 @@ Legend:
   is claimed.
 
 Last verified: full backend suite **296 passed, 1 skipped** (opt-in real-model
-smoke test) on Python 3.10 / SQLite, the **17-test frontend component suite**,
-and a live browser run of the knowledge-to-assessment journey against the
+smoke test) on Python 3.10 / SQLite, the **23-test frontend component suite in 7
+files**, a live browser run of the knowledge-to-assessment journey against the
 development API (real source ingestion, learner submission, deterministic
-grading, persisted result).
+grading, persisted result), and a live authenticated shell check for Phase E
+Batch A (dark tokens, active navigation, breadcrumbs, account menu, persisted
+collapse).
 
 A route-by-route audit of the knowledge-to-assessment surface (backend, tests,
 frontend consumers, CI) lives in
-[`phase-d-audit.md`](phase-d-audit.md).
+[`phase-d-audit.md`](phase-d-audit.md). The Phase E frontend/backend audit and
+gap matrix lives in [`phase-e-audit.md`](phase-e-audit.md).
 
 ---
 
@@ -280,6 +283,41 @@ now pin the stage timeline and deletion honesty
 API contract is covered by the backend tests and the manual end-to-end runs
 above.
 
+## 5g. Application shell & design system (Phase E, Batch A)
+
+**Scope in one line:** a dark-first evergreen workspace built from centralized
+tokens, with an honest, accessible shell — no placeholder destinations, no
+fabricated metrics, and no change to API contracts.
+
+| Behaviour | Status | Evidence |
+| --- | --- | --- |
+| Centralized dark evergreen tokens (`tokens.css`) | ✅ | `--bg: #0c1411`, `--surface`, `--accent`, semantic + epistemic token families; verified in the live app via computed styles |
+| Dark base typography, links, selection, scrollbars | ✅ | `base.css`; body computed `rgb(12, 20, 17)` / `rgb(232, 240, 233)` in the live shell |
+| Dark component surfaces (buttons, alerts, cards, tables, modal, toast, segmented control) | ✅ | `components.css`; no hardcoded light-only state colours remain in the shared components |
+| Persistent desktop sidebar with active-route indicator | ✅ | `AppShell.tsx`; live run shows `Overview` active with the emerald indicator |
+| Collapsible desktop sidebar with persisted preference | ✅ | `localStorage` key `unmist.sidebar.collapsed`; live run: 252px → 72px, labels hidden, preference stored |
+| Route-aware breadcrumbs and document titles | ✅ | `crumbsFor()` / `ROUTE_TITLES`; live run: `Unmist / Overview`, title `Overview · Unmist` |
+| Account menu (Settings, Portfolio, Sign out) instead of one-click logout | ✅ | `AppShell.test.tsx`; live run lists all three actions |
+| Keyboard and pointer dismissal (Escape, outside click, focus return) | ✅ | `AppShell.test.tsx` account-menu Escape test |
+| Responsive drawer below 900px with scrim | ✅ | `layout.css` + `AppShell.test.tsx` open/close test |
+| Real API connectivity indicator (30s re-check, manual retry) | ✅ | live run: `API connected` after a real `GET /v1/health` |
+| No new navigation destination without a real screen/data source | ✅ | nav unchanged; Knowledge Graph stays out of the shell until Batch B adds a node/edge API |
+
+**Live verification performed for Batch A** (dev backend on :8000, Vite on
+:5173, SQLite): registered a throwaway account, signed in through the real
+form, and checked the authenticated shell. Computed styles confirmed the dark
+tokens, the active nav state, breadcrumbs, the account menu items, the 72px
+collapsed sidebar, and the persisted collapse preference. Console showed no
+errors. Screenshots were unavailable because the desktop browser window was not
+visible; verification is DOM/computed-style plus the component tests, not a
+pixel review.
+
+**Stated limits:** this batch is presentation and shell behaviour only. It does
+not add authoring UI, human grading review, a graph node/edge API, browser E2E,
+or deployment configuration — those remain in the gap matrix. Automated
+accessibility and cross-browser testing are still absent; the shell was checked
+through the accessibility tree and keyboard paths manually.
+
 ## 6. Assessment & grading (RubricLens)
 
 | Feature | Status | Evidence |
@@ -333,7 +371,7 @@ above.
 | Alembic migrations (5 chained revisions, single head, 33 tables) | ✅ | verified vs SQLite via `scripts/verify_migration.py`; upgrade → downgrade → re-upgrade all clean |
 | CI: lint (flake8), import order (isort), types (mypy), migration verify, tests, SAST (bandit medium+ gate), `pip-audit` (informational) | ✅ | `.github/workflows/ci.yml`, job `checks` |
 | CI: full-history secret scan (gitleaks) | ✅ | `.github/workflows/ci.yml`, job `security`; one audited test-only false positive in `.gitleaksignore` |
-| CI: frontend typecheck, unit/component tests (Vitest), production build, `npm audit` prod gate + full audit (informational) | ✅ | `.github/workflows/ci.yml`, job `frontend`; 17 tests in 6 files |
+| CI: frontend typecheck, unit/component tests (Vitest), production build, `npm audit` prod gate + full audit (informational) | ✅ | `.github/workflows/ci.yml`, job `frontend`; 23 tests in 7 files |
 | PostgreSQL support | ⚠️ untested here | ORM is dialect-agnostic; only SQLite exercised in this environment |
 
 ---
@@ -374,14 +412,15 @@ above.
   PDF renderer. Install the optional `pdf` extra (`pypdfium2`, BSD-3-Clause /
   Apache-2.0) to enable it. Without it, PDFs that require rasterization fail with
   a clear, permanent `pdf_renderer_unavailable` error rather than a wrong result.
-- **Frontend test coverage is component-level.** The React SPA has 17
-  Vitest + Testing Library tests in 6 files, covering route protection,
+- **Frontend test coverage is component-level.** The React SPA has 23
+  Vitest + Testing Library tests in 7 files, covering route protection,
   catalogue empty/error/retry, learner answer-key redaction, attempt submission
-  and persisted results, document stage attribution, deletion honesty, and
-  segment review. They mock `@/services/api`; there is no browser end-to-end
-  suite in CI, so token refresh, real network failure modes, and cross-tenant
-  behaviour remain covered by backend tests and manual live runs rather than
-  the frontend suite.
+  and persisted results, document stage attribution, deletion honesty, segment
+  review, and the Phase E shell (active nav, breadcrumbs, account menu, Escape
+  dismissal, collapse persistence, drawer). They mock `@/services/api`; there is
+  no browser end-to-end suite in CI, so token refresh, real network failure
+  modes, and cross-tenant behaviour remain covered by backend tests and manual
+  live runs rather than the frontend suite.
 - **CI security scanning (SAST and secrets).** CI now runs gitleaks over the
   full git history and bandit at medium severity and above (gating), plus an
   informational all-severity bandit run. Dependency scanning remains as before

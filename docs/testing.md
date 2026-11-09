@@ -55,8 +55,8 @@ test suite; real-model scoring is refused unless `--dataset-license` is given.
 Last verified full run: **296 passed, 1 skipped** (the opt-in real-model OCR
 smoke test) on Python 3.10 / SQLite — reproduced locally and in CI.
 
-The frontend suite is **17 tests in 6 files** (Vitest + Testing Library, jsdom)
-and passes in about 10 seconds locally. It is component-level only; see
+The frontend suite is **23 tests in 7 files** (Vitest + Testing Library, jsdom)
+and passes in about 20 seconds locally. It is component-level only; see
 [What is not covered](#what-is-not-covered-honest-gaps).
 
 Test categories, reported separately:
@@ -225,15 +225,19 @@ constraint inspection above, and the full suite against it.
   an all-severity bandit run informationally, and reports `pip-audit`
   informationally — see [Continuous integration](#continuous-integration).
   Gitleaks scans the full git history. There is no fuzzing in CI.
-- **Frontend tests are component-level only.** 17 Vitest + Testing Library
+- **Frontend tests are component-level only.** 23 Vitest + Testing Library
   tests cover protected-route redirect, question catalogue list/empty/error +
   retry, learner answer-key redaction, attempt creation → submission →
   persisted results, the no-rubric guard, the document stage timeline, deletion
-  honesty (202 vs. 404), and segment confirm/correct. They mock
-  `@/services/api`, so they do **not** exercise the real network, token refresh,
-  or backend authorization. There is no browser end-to-end suite in CI; those
-  flows were verified by the manual live runs recorded in
-  [`product/feature-status.md`](product/feature-status.md).
+  honesty (202 vs. 404), segment confirm/correct, and the Phase E shell
+  (active navigation, breadcrumbs, account menu and Escape dismissal, persisted
+  sidebar collapse, mobile drawer). They mock `@/services/api`, so they do
+  **not** exercise the real network, token refresh, or backend authorization.
+  There is no browser end-to-end suite in CI; those flows were verified by the
+  manual live runs recorded in
+  [`product/feature-status.md`](product/feature-status.md). The shell was also
+  checked once against a live authenticated session through the accessibility
+  tree and computed styles; that check is not automated.
 - **Sandbox escape testing.** The sandbox is a baseline subprocess; its
   resistance to a determined escape has not been adversarially tested. See
   [`security.md`](security.md).

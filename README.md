@@ -54,7 +54,7 @@ several items there are load-bearing, not decoration.
 | Portfolios & public profiles | ✅ working | Curated items, public read-only endpoint |
 | Audit log | ✅ working | Append-only events with secret redaction |
 | Migrations | ✅ working | 5 chained revisions, single head, verified against SQLite |
-| Web frontend | ✅ working | React SPA covering all primary screens; 17 Vitest component tests; see below |
+| Web frontend | ✅ working | React SPA with a dark evergreen design system; 23 Vitest component tests; see below |
 | OCR / handwriting | ⚠️ provisional | Provider-neutral pipeline implemented; TrOCR is opt-in and **unverified here** |
 | Mastery estimation (BKT) | ⚠️ provisional | Bayesian Knowledge Tracing, **uncalibrated** (`provisional-v1`) |
 | Code sandbox | ⚠️ baseline | Subprocess isolation; **not** a hardened multi-tenant sandbox |
@@ -127,7 +127,7 @@ code → test mapping: [`docs/requirements-traceability.md`](docs/requirements-t
 | Build | Vite 5 |
 | Routing | react-router-dom 6 |
 | Icons | lucide-react |
-| Styling | Plain CSS with design tokens (no UI framework) |
+| Styling | Plain CSS with centralized design tokens — dark-first evergreen forest, no UI framework |
 
 **Tooling**: flake8, isort, mypy, pytest, pytest-cov.
 
@@ -423,13 +423,14 @@ requests:
 
 **Known testing gaps:**
 
-- **Frontend tests are component-level only.** 17 Vitest + Testing Library
+- **Frontend tests are component-level only.** 23 Vitest + Testing Library
   tests cover route protection, catalogue empty/error/retry, answer-key
   redaction, attempt submission and persisted results, document stage
-  attribution, deletion honesty, and segment review. They mock the API client;
-  there is no browser end-to-end suite in CI, so real auth refresh, network
-  failure modes, and cross-tenant behaviour remain covered by backend tests and
-  manual live runs only.
+  attribution, deletion honesty, segment review, and the Phase E shell
+  (navigation state, breadcrumbs, account menu, collapse persistence, mobile
+  drawer). They mock the API client; there is no browser end-to-end suite in CI,
+  so real auth refresh, network failure modes, and cross-tenant behaviour remain
+  covered by backend tests and manual live runs only.
 - **No fuzz testing** in CI. SAST (bandit medium+ gate) and a full-history
   secret scan (gitleaks) now run, alongside the dependency audits.
 - **PostgreSQL is untested** in this environment — only SQLite has been run.

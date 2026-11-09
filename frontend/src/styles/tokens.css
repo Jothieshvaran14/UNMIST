@@ -1,93 +1,101 @@
 /* =====================================================================
    Unmist design tokens
-   Identity: graphite-and-paper. A warm near-black shell, a paper-toned
-   reading workspace, and a single viridian accent — calm, editorial,
-   instrument-like. No gradients in the brand, no glow.
+   Identity: evergreen forest. A dark, calm knowledge workspace built
+   from deep forest surfaces, a single emerald accent, and sage-toned
+   reading text. No gradients in the brand, no neon, no glow.
 
-   One accent only. Everything else is neutral or semantic. The three
-   epistemic classes (evidence / inference / review) have their own
-   token families so the UI can distinguish observed fact from derived
-   reading from human confirmation without inventing new colors ad hoc.
+   The palette is dark-first. The three epistemic classes (evidence /
+   inference / review) keep their own token families so the UI can
+   distinguish observed fact from derived reading from human
+   confirmation without inventing colours ad hoc.
    ===================================================================== */
 
 :root {
-  /* --- Brand / accent: viridian ------------------------------------- */
-  --accent-50: #ecf7f4;
-  --accent-100: #d5eee7;
-  --accent-200: #a9dbcf;
-  --accent-300: #6cc3b3;
-  --accent-400: #2ba592;
-  --accent-500: #10897a;
-  --accent-600: #0a6e62;
-  --accent-700: #08584e;
-  --accent-800: #06453e;
+  color-scheme: dark;
+
+  /* --- Brand / accent: emerald + sage ------------------------------- */
+  /* The scale runs from deep tinted surfaces (50–200) through working
+     emerald (300–600) to light sage text (700–800). Soft backgrounds
+     therefore stay dark, and text placed on them stays legible. */
+  --accent-50: #0f2119;
+  --accent-100: #142a20;
+  --accent-200: #1c3a2c;
+  --accent-300: #2a5741;
+  --accent-400: #4e9b76;
+  --accent-500: #5fb68a;
+  --accent-600: #3d8b68;
+  --accent-700: #a4c99b;
+  --accent-800: #c7e0be;
   --accent: var(--accent-600);
-  --accent-hover: var(--accent-700);
+  --accent-hover: #4e9b76;
   --accent-soft: var(--accent-50);
+  /* Text/icon colour for filled emerald surfaces. Dark ink on emerald
+     clears WCAG AA for the 13–14px button label sizes used here. */
+  --accent-contrast: #04120b;
 
-  /* --- Shell (navigation, auth panel): warm graphite ---------------- */
-  --ink-950: #131416;
-  --ink-900: #191a1d;
-  --ink-850: #1f2125;
-  --ink-800: #26282d;
-  --ink-700: #34373d;
-  --ink-600: #4a4e56;
-  --shell-bg: var(--ink-950);
-  --shell-surface: var(--ink-900);
-  --shell-border: rgba(255, 255, 255, 0.08);
-  --shell-text: #eceae4;
-  --shell-text-muted: #a3a29a;
-  --shell-text-dim: #75746d;
+  /* --- Shell (navigation, auth panel) ------------------------------- */
+  --ink-950: #080f0c;
+  --ink-900: #0c1411;
+  --ink-850: #111d18;
+  --ink-800: #17251f;
+  --ink-700: #1d3027;
+  --ink-600: #2a4135;
+  --shell-bg: #090f0c;
+  --shell-surface: #111d18;
+  --shell-border: #1d3027;
+  --shell-text: #e8f0e9;
+  --shell-text-muted: #a5b5aa;
+  --shell-text-dim: #708c7b;
 
-  /* --- Surfaces: warm paper workspace ------------------------------- */
-  --bg: #faf9f5;
-  --surface: #ffffff;
-  --surface-raised: #ffffff;
-  --surface-sunken: #f2f1ea;
-  --surface-hover: #f7f6f1;
-  --surface-inverse: var(--ink-900);
+  /* --- Surfaces ------------------------------------------------------ */
+  --bg: #0c1411;
+  --surface: #111d18;
+  --surface-raised: #17251f;
+  --surface-sunken: #0a110e;
+  --surface-hover: #1d3027;
+  --surface-inverse: #e8f0e9;
 
-  /* --- Text: warm near-black ---------------------------------------- */
-  --text: #191a16;
-  --text-secondary: #4e5049;
-  --text-muted: #7b7d74;
-  --text-inverse: #ffffff;
+  /* --- Text ---------------------------------------------------------- */
+  --text: #e8f0e9;
+  --text-secondary: #a5b5aa;
+  --text-muted: #75877c;
+  --text-inverse: #0c1411;
 
   /* --- Borders ------------------------------------------------------- */
-  --border: #e6e4da;
-  --border-strong: #d4d2c6;
+  --border: #293b31;
+  --border-strong: #3a5244;
   --border-focus: var(--accent-500);
 
   /* --- Semantic states ---------------------------------------------- */
-  --success: #2f7d4a;
-  --success-soft: #e9f4ed;
-  --success-border: #bfdfcb;
-  --warning: #a2680b;
-  --warning-soft: #faf1de;
-  --warning-border: #ebd8ac;
-  --danger: #bc3341;
-  --danger-soft: #fbeaec;
-  --danger-border: #f1c6cb;
-  --info: #2a6299;
-  --info-soft: #e9f1f9;
-  --info-border: #c6daec;
-  --neutral-soft: #eeece4;
-  --neutral-border: #dedbcf;
+  --success: #8fd0ae;
+  --success-soft: #10251b;
+  --success-border: #2a5540;
+  --warning: #e0b25c;
+  --warning-soft: #2a2113;
+  --warning-border: #5a4620;
+  --danger: #e8838d;
+  --danger-soft: #2c1518;
+  --danger-border: #5c2a30;
+  --info: #7fb4d9;
+  --info-soft: #12232e;
+  --info-border: #2a4a5e;
+  --neutral-soft: #16241d;
+  --neutral-border: #2a3f34;
 
   /* --- Epistemic classes --------------------------------------------
      The product's core distinction: what was observed, what was
      inferred, and what a human confirmed. Used by the .prov chips and
      by any panel that labels its own epistemic status.               */
   /* Observed source evidence (transcribed content, region references). */
-  --evidence: #08584e;
-  --evidence-soft: var(--accent-50);
-  --evidence-border: #a9dbcf;
+  --evidence: #8fd0ae;
+  --evidence-soft: #10241b;
+  --evidence-border: #2a5540;
   /* Algorithmic inference (segmentation, derived structure) — dashed. */
-  --inference: #8a5a06;
-  --inference-soft: #fbf3e2;
-  --inference-border: #e8d5a6;
+  --inference: #e0b25c;
+  --inference-soft: #2a2113;
+  --inference-border: #5a4620;
   /* Machine suggestion awaiting human judgement. */
-  --suggestion: #2a6299;
+  --suggestion: #7fb4d9;
   --suggestion-soft: var(--info-soft);
   --suggestion-border: var(--info-border);
   /* Human-reviewed outcome. */
@@ -110,28 +118,28 @@
   /* --- Radii: tight and precise -------------------------------------- */
   --radius-xs: 3px;
   --radius-sm: 5px;
-  --radius-md: 8px;
-  --radius-lg: 11px;
-  --radius-xl: 14px;
+  --radius-md: 7px;
+  --radius-lg: 10px;
+  --radius-xl: 13px;
   --radius-pill: 999px;
 
-  /* --- Elevation: neutral, quiet ------------------------------------- */
-  --shadow-xs: 0 1px 2px rgba(23, 24, 21, 0.06);
-  --shadow-sm: 0 1px 3px rgba(23, 24, 21, 0.08), 0 1px 2px rgba(23, 24, 21, 0.04);
-  --shadow-md: 0 4px 12px rgba(23, 24, 21, 0.08), 0 2px 4px rgba(23, 24, 21, 0.04);
-  --shadow-lg: 0 12px 32px rgba(23, 24, 21, 0.13), 0 4px 8px rgba(23, 24, 21, 0.05);
-  --shadow-focus: 0 0 0 3px rgba(16, 137, 122, 0.35);
+  /* --- Elevation: dark, restrained ---------------------------------- */
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.35), 0 2px 6px rgba(0, 0, 0, 0.25);
+  --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.45), 0 6px 16px rgba(0, 0, 0, 0.3);
+  --shadow-focus: 0 0 0 3px rgba(95, 182, 138, 0.28);
 
   /* --- Typography ---------------------------------------------------- */
   --font-sans:
-    "Inter", "Segoe UI Variable Text", ui-sans-serif, system-ui, -apple-system,
-    "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    "Inter var", "Inter", "Segoe UI Variable Text", ui-sans-serif, system-ui,
+    -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   /* Document-reading voice: OCR transcripts, segment text, portfolio prose. */
   --font-reading:
-    "Charter", "Bitstream Charter", "Iowan Old Style", Georgia, ui-serif,
-    "Times New Roman", serif;
+    "Source Serif 4", "Charter", "Bitstream Charter", "Iowan Old Style", Georgia,
+    ui-serif, "Times New Roman", serif;
   --font-mono:
-    ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, Consolas, monospace;
+    "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 
   --text-xs: 12px;
   --text-sm: 13px;
@@ -158,9 +166,10 @@
   --ease: cubic-bezier(0.2, 0.6, 0.3, 1);
 
   /* --- Layout -------------------------------------------------------- */
-  --sidebar-w: 244px;
-  --topbar-h: 56px;
-  --content-max: 1180px;
+  --sidebar-w: 252px;
+  --sidebar-w-collapsed: 72px;
+  --topbar-h: 60px;
+  --content-max: 1240px;
   --prose-max: 68ch;
   --z-drawer: 60;
   --z-modal: 80;

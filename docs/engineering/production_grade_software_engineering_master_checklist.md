@@ -1167,8 +1167,8 @@ are the generic target, not a claim about this repository.
     `scripts/verify_migration.py` (33 tables: migration schema == ORM
     metadata), in CI and locally; upgrade → downgrade → re-upgrade clean.
 -   [x] **§16 Unit and integration tests** — 296 passed, 1 skipped on
-    Python 3.10 / SQLite, reproduced locally and in CI; plus 17 Vitest +
-    Testing Library frontend component tests in 6 files (mocked API client).
+    Python 3.10 / SQLite, reproduced locally and in CI; plus 23 Vitest +
+    Testing Library frontend component tests in 7 files (mocked API client).
 -   [x] **§16 Authorization and tenant-isolation tests** —
     `test_cross_tenant_authorization.py` plus owner-scoping assertions
     across the document, topic, question and portfolio suites.
@@ -1183,6 +1183,14 @@ are the generic target, not a claim about this repository.
     classification tests; the app fails loud rather than degrading
     silently.
 
+-   [x] **§19 Design system and application shell (Phase E Batch A)** —
+    centralized dark evergreen tokens, dark component surfaces, collapsible
+    desktop sidebar with a persisted preference, route-aware breadcrumbs and
+    titles, an account menu with Escape/outside-click dismissal, and a
+    responsive drawer. Six new shell tests bring the frontend suite to 23 tests
+    in 7 files; a live authenticated session confirmed the tokens and shell
+    behaviour through the accessibility tree and computed styles.
+
 ### Partially done (stated limits)
 
 -   [~] **§3 Security and license policy checks** — dependency audits run
@@ -1193,10 +1201,10 @@ are the generic target, not a claim about this repository.
     journey is automated (`test_documents_workflow_e2e.py`); the SPA has
     **no automated E2E suite** and its error paths were verified by manual
     browser runs against a live backend.
--   [~] **§19 Frontend production quality** — typecheck, production build,
-    dependency audit, and 17 Vitest + Testing Library component tests in CI;
-    no automated accessibility or cross-browser suite (manual
-    accessibility-tree checks only).
+-   [~] **§19 Frontend production quality** — dark evergreen design tokens,
+    typecheck, production build, dependency audit, and 23 Vitest + Testing
+    Library component tests in CI; no automated accessibility or cross-browser
+    suite (manual accessibility-tree and computed-style checks only).
 -   [~] **§9 Authentication** — Argon2id, short-lived access tokens,
     hashed refresh tokens with rotation/reuse detection; **no MFA, no
     password reset, no lockout, no application-layer rate limiting.**
