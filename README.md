@@ -594,20 +594,3 @@ Report bugs and request features through **GitHub Issues** on this repository.
 Please include the environment (OS, Python version), the command you ran, and
 the observed vs. expected behaviour. Do not paste secrets, tokens, private
 documents, or personal data into issues.
-
----
-
-## License
-
-**This repository does not carry a project-wide open-source license.**
-
-No license file is provided, and no license is granted by publishing this
-code. Public visibility of a repository does **not** grant permission to copy,
-modify, or redistribute its contents — all rights are reserved by the
-copyright holder unless a license is separately stated.
-
-Third-party dependencies and models keep their own licenses, which are
-unchanged by this repository — for example `torch` (BSD-3-Clause),
-`transformers` (Apache-2.0), and the `microsoft/trocr-base-handwritten` weights
-(MIT, per its model card). Review each dependency's license directly before
-redistributing or commercializing.
