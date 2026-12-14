@@ -1,0 +1,160 @@
+"""PostgreSQL-specific integration tests.
+
+These are skipped on SQLite and run in the CI PostgreSQL job. They cover the
+behaviour the SQLite suite cannot prove: row-level locking with ``SKIP
+LOCKED``, database-enforced foreign keys/cascades, unique constraints, JSON
+storage, timezone-aware timestamps, and transaction rollback.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from app.db import database_dialect
+from app.models.job import Job, JobStatus
+from app.models.org import Org, OrgMembership
+from app.models.user import User
+from app.services import jobs
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+
+pytestmark = pytest.mark.integration
+
+
+@pytest.fixture(autouse=True)
+def _require_postgres(engine):
+    if database_dialect(engine) != "postgresql":
+        pytest.skip("PostgreSQL-specific test")
+
+
+def test_dialect_is_postgresql(engine):
+    assert database_dialect(engine) == "postgresql"
+
+
+def test_json_payload_round_trips(db_session):
+    job = jobs.enqueue(
+        db_session,
+        job_type="test.json",
+        payload={"nested": {"items": [1, 2, 3]}, "flag": True, "none": None},
+    )
+    db_session.commit()
+    db_session.expire_all()
+    stored = db_session.get(Job, job.id)
+    assert stored is not None
+    assert stored.payload == {"nested": {"items": [1, 2, 3]}, "flag": True, "none": None}
+
+
+def test_timestamps_are_timezone_aware(db_session):
+    job = jobs.enqueue(db_session, job_type="test.tz", payload={})
+    db_session.commit()
+    db_session.expire_all()
+    stored = db_session.get(Job, job.id)
+    assert stored is not None
+    assert stored.created_at.tzinfo is not None
+    assert stored.available_at.tzinfo is not None
+
+
+def test_foreign_key_cascade_on_org_delete(db_session):
+    user = User(email="pg-cascade@example.com", password_hash="x")
+    db_session.add(user)
+    db_session.flush()
+    org = Org(name="Cascade Org", slug="cascade-org")
+    db_session.add(org)
+    db_session.flush()
+    membership = OrgMembership(org_id=org.id, user_id=user.id, role="member")
+    db_session.add(membership)
+    db_session.commit()
+
+    db_session.delete(org)
+    db_session.commit()
+    # Detach the identity map so a deleted row is reported as missing rather
+    # than raising ObjectDeletedError while SQLAlchemy tries to refresh it.
+    db_session.expunge_all()
+    assert db_session.get(OrgMembership, membership.id) is None
+    # The user is not cascaded by an org delete.
+    assert db_session.get(User, user.id) is not None
+
+
+def test_unique_idempotency_key_enforced_by_database(db_session):
+    first = jobs.enqueue(
+        db_session, job_type="test.unique", payload={}, idempotency_key="same-key"
+    )
+    db_session.commit()
+    # The helper returns the existing row, so insert a second row directly to
+    # prove the database constraint exists rather than relying on application
+    # logic.
+    db_session.add(
+        Job(
+            job_type="test.unique",
+            payload={},
+            status=JobStatus.pending.value,
+            max_attempts=3,
+            idempotency_key="same-key",
+            available_at=datetime.now(timezone.utc),
+        )
+    )
+    with pytest.raises(IntegrityError):
+        db_session.commit()
+    db_session.rollback()
+    db_session.expire_all()
+    assert db_session.get(Job, first.id) is not None
+
+
+def test_skip_locked_allows_two_workers_to_claim_different_jobs(
+    session_factory, db_session
+):
+    first = jobs.enqueue(db_session, job_type="test.lock", payload={"n": 1})
+    second = jobs.enqueue(db_session, job_type="test.lock", payload={"n": 2})
+    db_session.commit()
+
+    worker_a = session_factory()
+    worker_b = session_factory()
+    try:
+        claimed_a = jobs.claim_next(worker_a)
+        assert claimed_a is not None
+        # worker_a holds a row lock but has not committed. worker_b must skip
+        # that row and claim the next pending job instead of blocking.
+        claimed_b = jobs.claim_next(worker_b)
+        assert claimed_b is not None
+        assert {claimed_a.id, claimed_b.id} == {first.id, second.id}
+        assert claimed_a.id != claimed_b.id
+    finally:
+        worker_a.rollback()
+        worker_b.rollback()
+        worker_a.close()
+        worker_b.close()
+
+
+def test_expired_lease_is_reclaimable(db_session, session_factory):
+    job = jobs.enqueue(db_session, job_type="test.lease", payload={})
+    db_session.commit()
+
+    worker = session_factory()
+    try:
+        claimed = jobs.claim_next(worker)
+        assert claimed is not None
+        worker.commit()
+    finally:
+        worker.close()
+
+    db_session.expire_all()
+    stored = db_session.get(Job, job.id)
+    assert stored is not None
+    stored.started_at = datetime.now(timezone.utc) - timedelta(hours=1)
+    db_session.commit()
+
+    reclaimed = jobs.reclaim_expired(db_session, lease_seconds=60)
+    db_session.commit()
+    assert job.id in reclaimed
+    db_session.expire_all()
+    assert db_session.get(Job, job.id).status == JobStatus.pending.value
+
+
+def test_transaction_rollback_leaves_no_partial_rows(db_session):
+    before = db_session.execute(select(Org)).scalars().all()
+    db_session.add(Org(name="Rollback Org", slug="rollback-org"))
+    db_session.flush()
+    db_session.rollback()
+    after = db_session.execute(select(Org)).scalars().all()
+    assert len(after) == len(before)

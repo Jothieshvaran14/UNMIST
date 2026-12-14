@@ -56,13 +56,15 @@ several items there are load-bearing, not decoration.
 | Spaced retention | ✅ working | SM-2-style scheduling, due-review queries |
 | Portfolios & public profiles | ✅ working | Curated items, public read-only endpoint |
 | Audit log | ✅ working | Append-only events with secret redaction |
-| Migrations | ✅ working | 6 chained revisions, single head, verified against SQLite |
+| Migrations | ✅ working | 6 chained revisions, single head `f3a9c1d7e2b4`, verified against SQLite and PostgreSQL |
 | Web frontend | ✅ working | React SPA with a dark evergreen design system; 58 Vitest component tests; see below |
+| Production containers | ✅ built + smoke-tested locally | Non-root API/worker and nginx SPA images; Compose stack with PostgreSQL, migrations, worker, private storage |
+| Deployment smoke test | ✅ locally verified | Disposable end-to-end flow; restart-in-flight and two-worker runs passed |
 | Overview dashboard | ✅ working | `GET /overview`; real owner/learner-scoped counts, provisional mastery distribution, persisted recent activity |
 | OCR / handwriting | ⚠️ provisional | Provider-neutral pipeline implemented; TrOCR is opt-in and **unverified here** |
 | Mastery estimation (BKT) | ⚠️ provisional | Bayesian Knowledge Tracing, **uncalibrated** (`provisional-v1`) |
 | Code sandbox | ⚠️ baseline | Subprocess isolation; **not** a hardened multi-tenant sandbox |
-| PostgreSQL | ⚠️ untested here | ORM is dialect-agnostic; only SQLite exercised in this environment |
+| PostgreSQL | ✅ validated locally + CI | PostgreSQL 16: full suite 387 passed / 1 skipped; PostgreSQL-specific regression tests; CI `postgres` job |
 | LLM integration | ❌ not configured | `LLM_PROVIDER=none` default; boundary fails loud by design |
 | Document deletion | ✅ working | `DELETE /documents/{id}` → purge job → tombstone + audit; UI confirm modal reports success only on 404 |
 | Document OCR trigger (UI) | ✅ working | `POST /documents/{id}/ocr` wired to the detail page; eligibility/conflict/pending states mirror the API |
@@ -77,17 +79,20 @@ Per-feature detail with test evidence: [`docs/product/feature-status.md`](docs/p
 Modular monolith with three runtime pieces:
 
 ```
-Browser ──> React SPA (Vite, :5173)
-              │  dev proxy /api ──┐
-              ▼                   ▼
-        FastAPI app (:8000) ──> SQLAlchemy ──> SQLite (dev) / PostgreSQL (prod)
-              │                                    ▲
-              │  enqueues jobs                     │ claim + lease
-              ▼                                    │
+Browser ──> React SPA (Vite dev :5173 / nginx :8080)
+              │  same-origin /api ──┐
+              ▼                     ▼
+        FastAPI app (:8000) ──> SQLAlchemy ──> PostgreSQL 16 (production)
+              │                              SQLite (dev/test)
+              │  enqueues jobs                     ▲
+              ▼                                    │ claim + lease
         Background worker (app.workers.runner) ────┘
               │
-              └──> Object store (local disk, private, content-hashed)
+              └──> Private object store (local volume or S3-compatible)
 ```
+
+The production-like Compose stack also runs a one-shot `migrate` service before
+any API or worker replica starts. See [`docs/deployment.md`](docs/deployment.md).
 
 - **API layer** — FastAPI routers mounted under `/api/v1`, thin; authorization
   is a dependency, not an afterthought.
@@ -115,7 +120,7 @@ code → test mapping: [`docs/requirements-traceability.md`](docs/requirements-t
 | Validation | Pydantic 2.12 |
 | ORM | SQLAlchemy 2.0 |
 | Migrations | Alembic 1.11 |
-| Database | SQLite (dev/test), PostgreSQL (production, unvalidated here) |
+| Database | SQLite (dev/test), PostgreSQL 16 (validated for production use locally and in CI) |
 | Passwords | Argon2id via `argon2-cffi` |
 | Tokens | HS256 JWT (`python-jose`) + opaque rotating refresh tokens |
 | HTTP client | `httpx` (SSRF-guarded retrieval) |
@@ -154,14 +159,19 @@ code → test mapping: [`docs/requirements-traceability.md`](docs/requirements-t
 │   │   │   ├── evaluation/  # CER / WER reports
 │   │   │   └── retention/   # spaced scheduling
 │   │   └── workers/         # queue runner + job handlers
-│   └── tests/               # 20 test modules
+│   └── tests/               # 29 test modules
 ├── frontend/                # React + Vite SPA (own README, .gitignore)
-├── migrations/              # Alembic revisions
-├── scripts/                 # download_trocr_model, evaluate_ocr, smoke/verify helpers
-├── docs/                    # architecture, security, testing, feature status, traceability
-├── infrastructure/          # Terraform scaffolding (not a supported deployment path)
-├── .env.example             # configuration template
-└── requirements.txt         # pinned backend dependencies
+├── migrations/              # Alembic revisions (6, head f3a9c1d7e2b4)
+├── docker/                  # production API/frontend images, entrypoints, nginx
+├── scripts/                 # smoke/verify/migration download and evaluation helpers
+├── docs/                    # architecture, deployment, database, storage, security, testing
+├── compose.yaml             # production-like stack (API, SPA, PG, worker)
+├── compose.s3.yaml          # S3-compatible override (local test double)
+├── compose.smoke.yaml       # disposable smoke-test override
+├── .env.example             # development configuration reference
+├── .env.production.example  # production Compose template (no real secrets)
+├── requirements.txt         # pinned runtime dependencies
+└── requirements-dev.txt     # test/lint/CI-only dependencies
 ```
 
 ---
@@ -293,9 +303,15 @@ recognition, table/diagram reading, layout reconstruction, handwriting grading.
 
 ## Database & external services
 
-- **Database**: SQLite by default (`./data/unmist.db`); PostgreSQL via
-  `DATABASE_URL`. Only SQLite has been exercised here.
-- **Object storage**: local filesystem backend (`./data/storage`). No S3.
+- **Database**: SQLite by default for local development and the default test
+  suite (`./data/unmist.db`); **PostgreSQL 16** via `DATABASE_URL` for
+  staging/production. Production refuses a SQLite URL and refuses to start
+  without a database URL. The full backend suite and migration chain have been
+  run against real PostgreSQL 16 — see [`docs/database.md`](docs/database.md).
+- **Object storage**: private local filesystem backend (`./data/storage`) or an
+  S3-compatible backend selected with `STORAGE_BACKEND=s3`. The S3 adapter was
+  validated against an S3-compatible test double, not against real AWS — see
+  [`docs/storage.md`](docs/storage.md).
 - **External services**: none required to run. Outbound retrieval is
   **disabled unless `RETRIEVAL_ALLOWED_HOSTS` is set** (empty = deny all).
 - **Email**: no transactional email is wired up.
@@ -361,7 +377,8 @@ Opens at <http://localhost:5173>. The Vite dev server proxies `/api` to
 ### 4. Optional extras
 
 ```powershell
-pip install -r requirements.txt            # base (images only)
+pip install -r requirements.txt            # runtime dependencies
+pip install -r requirements-dev.txt        # tests, lint, type-check (CI)
 pip install -e ".[pdf]"                    # + pypdfium2 for PDF rasterization
 pip install -e ".[ocr]"                    # + torch/transformers for TrOCR
 ```
@@ -371,17 +388,42 @@ Without the `pdf` extra, PDFs needing rasterization fail with an explicit
 `OCR_PROVIDER=trocr` fails with `ocr_unavailable` — both fail loudly rather
 than returning a wrong result.
 
+### 5. Production-like stack (Docker Compose)
+
+The repository ships a reproducible single-host stack: PostgreSQL 16, a one-shot
+migration job, the API, the background worker, the production SPA behind nginx,
+and private object storage on a persistent volume.
+
+```powershell
+Copy-Item .env.production.example .env
+# edit .env: set SECRET_KEY and POSTGRES_PASSWORD (and PUBLIC_ORIGIN, etc.)
+
+docker compose build
+docker compose up -d
+docker compose ps
+curl.exe -fsS http://localhost:8080/api/v1/health
+
+# disposable end-to-end smoke test (fresh user + synthetic image)
+python scripts/smoke_deployment.py --base-url http://localhost:8080
+```
+
+Only the frontend publishes a port; PostgreSQL and the worker are internal.
+Migrations run once in the `migrate` service before any API/worker replica
+starts. See [`docs/deployment.md`](docs/deployment.md) for worker scaling,
+health endpoints, S3 override, upgrades, and the real production limitations.
+
 ---
 
 ## Configuration
 
 All configuration is read from **process environment variables**, validated at
-import time, and documented in [`.env.example`](.env.example).
+import time, and documented in [`.env.example`](.env.example) (development) and
+[`.env.production.example`](.env.production.example) (Compose stack).
 
 > **Note:** the application does **not** auto-load a `.env` file — `python-dotenv`
-> is a dependency but no code calls `load_dotenv()`. `.env.example` is a
-> reference template listing variable names and safe placeholder values. Set
-> variables in your shell (as shown above) or through your process manager.
+> is a dependency but no code calls `load_dotenv()`. Docker Compose reads `.env`
+> and injects the values. For a bare process, set variables in your shell (as
+> shown above) or through your process manager.
 
 Invalid or unsafe configuration causes the app to **refuse to start** rather
 than run insecurely. Highlights:
@@ -390,8 +432,21 @@ than run insecurely. Highlights:
 | --- | --- | --- |
 | `ENVIRONMENT` | `development` | One of `development`, `test`, `staging`, `production` |
 | `SECRET_KEY` | dev fallback | In production, a placeholder or a value under 32 chars causes startup to fail |
-| `DATABASE_URL` | `sqlite:///./data/unmist.db` | PostgreSQL for production |
-| `STORAGE_LOCAL_DIR` | `./data/storage` | Private object store |
+| `DATABASE_URL` | `sqlite:///./data/unmist.db` | Required in production; SQLite is rejected there. PostgreSQL 16 is the supported production target |
+| `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | `5` / `10` | PostgreSQL pool per process |
+| `DB_CONNECT_TIMEOUT_SECONDS` | `5` | Fail fast instead of hanging on a dead database |
+| `CORS_ALLOWED_ORIGINS` | empty | Required explicit allowlist in production; `*` is refused |
+| `TRUSTED_HOSTS` | empty | Required explicit host allowlist in production |
+| `STORAGE_BACKEND` | `local` | `local` or `s3` |
+| `STORAGE_LOCAL_DIR` | `./data/storage` | Private local object store |
+| `STORAGE_S3_BUCKET` / `STORAGE_S3_REGION` | empty | Required for `STORAGE_BACKEND=s3` |
+| `STORAGE_S3_ENDPOINT_URL` / `_USE_SSL` / `_ADDRESSING_STYLE` | empty / `true` / `auto` | S3-compatible endpoint (empty = AWS) |
+| `STORAGE_S3_ACCESS_KEY_ID` / `_SECRET_ACCESS_KEY` | empty | Must be supplied together via secrets |
+| `STORAGE_S3_SERVER_SIDE_ENCRYPTION` / `_KMS_KEY_ID` | empty | `AES256` or `aws:kms`; encryption guarantee is the provider's |
+| `STORAGE_S3_PRESIGN_EXPIRY_SECONDS` | `300` | 1–604800 if presigned URLs are ever used |
+| `READINESS_TIMEOUT_SECONDS` | `5` | Wall-clock bound for `/readyz` dependency checks |
+| `WORKER_HEALTH_FILE` / `WORKER_HEALTH_STALE_SECONDS` | `/tmp/worker-health.json` / `120` | Worker heartbeat and staleness |
+| `WEB_CONCURRENCY` | `2` | uvicorn workers in the API container |
 | `OCR_PROVIDER` | `none` | `fake` is a test double and is **refused in production** |
 | `OCR_MODEL_ID` / `OCR_MODEL_REVISION` | `microsoft/trocr-base-handwritten` / pinned commit | The default checkpoint is pinned to an immutable SHA; a custom model ID must supply its own revision |
 | `LLM_PROVIDER` | `none` | Fail-loud boundary; no LLM is called unless configured |
@@ -412,7 +467,8 @@ python -c "import secrets; print(secrets.token_urlsafe(64))"
 
 ```powershell
 # --- Backend ---
-pip install -r requirements.txt            # install dependencies
+pip install -r requirements.txt            # runtime dependencies
+pip install -r requirements-dev.txt        # tests/lint/types
 $env:PYTHONPATH="backend"
 python -m alembic upgrade head             # apply migrations
 python -m uvicorn app.main:app --reload --app-dir backend   # API on :8000
@@ -422,22 +478,46 @@ python -m app.workers.runner               # background worker
 python -m flake8 backend scripts                                     # lint
 python -m isort --profile black --line-length 100 --check-only backend/app backend/tests scripts
 python -m mypy backend/app --ignore-missing-imports                  # types
-python -m pytest backend/tests -q                                    # tests
+python -m pytest backend/tests -q                                    # tests (SQLite)
 python scripts/verify_migration.py data/unmist.db                    # migration drift
+
+# --- PostgreSQL verification (real server) ---
+$env:DATABASE_URL="postgresql+psycopg2://unmist:...@localhost:5432/unmist"
+python -m alembic upgrade head
+python scripts/verify_migration.py $env:DATABASE_URL
+$env:TEST_DATABASE_URL=$env:DATABASE_URL
+python -m pytest backend/tests -q
+
+# --- Containers ---
+docker build -f docker/backend.Dockerfile -t unmist-backend .
+docker build -f docker/frontend.Dockerfile -t unmist-frontend .
+docker compose config --quiet
+docker compose build
+docker compose up -d
+python scripts/smoke_deployment.py --base-url http://localhost:8080
+docker compose down
 
 # --- Frontend ---
 cd frontend
 npm install
 npm run dev                                    # dev server on :5173
 npm run typecheck                              # tsc -b
+npm run test                                   # vitest run
 npm run build                                  # production build to dist/
 ```
 
-**Deployment:** there is no supported production deployment path in this
-repository — no Dockerfile, no published images, no infrastructure-as-code
-that has been applied. `infrastructure/` contains Terraform scaffolding that is
-untested. Treat local/VM deployment behind a hardened reverse proxy as the only
-option, and read the security notes below first.
+**Deployment:** a reproducible production-like Compose stack is included
+(`compose.yaml`): PostgreSQL 16, a one-shot migration job, the API, the worker,
+the production SPA behind unprivileged nginx, private storage, healthchecks,
+restart policies, and internal-only service networks. It has been built,
+started, smoke-tested, restarted mid-job, and run with two workers on a single
+host. **No cloud/production deployment has been performed or verified**, and
+there is no bundled TLS edge, backup automation, or autoscaling. Read
+[`docs/deployment.md`](docs/deployment.md),
+[`docs/database.md`](docs/database.md),
+[`docs/storage.md`](docs/storage.md), and
+[`docs/production-checklist.md`](docs/production-checklist.md) before treating
+any environment as production.
 
 ---
 
@@ -448,20 +528,36 @@ $env:PYTHONPATH="backend"
 python -m pytest backend/tests -q
 ```
 
-Last verified run on Python 3.10 / SQLite: **320 passed, 1 skipped** (~222s),
-and the same result on Linux + Python 3.10 inside a container that emulates the
-CI steps end to end. The single skip is `test_documents_ocr_smoke.py`, an
-opt-in real-model test gated behind `UNMIST_OCR_SMOKE=1` and
-`OCR_REAL_MODEL_SMOKE_ENABLED=1` — ordinary CI never loads a model.
+Last verified runs on Python 3.10:
 
-CI (`.github/workflows/ci.yml`) runs three jobs on pushes to `main` and on pull
-requests:
+| Target | Result |
+| --- | --- |
+| SQLite (default suite) | **378 passed, 10 skipped** (~201s) |
+| PostgreSQL 16 (full suite) | **387 passed, 1 skipped** (~496s) |
+| S3 adapter vs S3-compatible service | **18 passed** (opt-in) |
+
+The single PostgreSQL-run skip is `test_documents_ocr_smoke.py`, an opt-in
+real-model test gated behind `UNMIST_OCR_SMOKE=1` and
+`OCR_REAL_MODEL_SMOKE_ENABLED=1`; ordinary CI never loads a model. The 10 SQLite
+skips are the PostgreSQL-specific and S3-service tests, which require the
+corresponding service.
+
+CI (`.github/workflows/ci.yml`) runs on pushes to `main` and on pull requests:
 
 - **`checks` (Python 3.10)** — flake8, isort, mypy, `alembic upgrade head` +
-  `scripts/verify_migration.py`, the full pytest suite (installs the documented
-  `pdf` extra so real PDF rasterization stays covered), a gating bandit SAST run
-  at medium severity and above, an informational all-severity bandit run, and an
-  informational `pip-audit`.
+  `scripts/verify_migration.py`, the full pytest suite on SQLite (installs the
+  documented `pdf` extra so real PDF rasterization stays covered), a gating
+  bandit SAST run at medium severity and above, an informational all-severity
+  bandit run, and an informational `pip-audit`.
+- **`postgres` (Python 3.10 + PostgreSQL 16)** — starts PostgreSQL 16 and an
+  S3-compatible test service, applies the full migration chain, runs
+  `scripts/verify_migration.py` against PostgreSQL, and runs the **full backend
+  suite** with `DATABASE_URL` pointing at PostgreSQL. SQLite coverage is
+  preserved in the `checks` job.
+- **`containers`** — builds both production images, validates all three Compose
+  configurations, checks that the runtime images are non-root and exclude
+  dev/test tooling, then starts the disposable Compose smoke stack and runs
+  `scripts/smoke_deployment.py`.
 - **`security`** — a gitleaks scan of the full git history (a secret removed
   from the current tree is still a leak if it remains in history).
 - **`frontend` (Node 24)** — `npm ci`, `npm run typecheck`, `npm run test`, `npm run build`, a
@@ -485,7 +581,11 @@ requests:
   runs only.
 - **No fuzz testing** in CI. SAST (bandit medium+ gate) and a full-history
   secret scan (gitleaks) now run, alongside the dependency audits.
-- **PostgreSQL is untested** in this environment — only SQLite has been run.
+- **PostgreSQL is validated on 16 only.** The full suite and migration chain run
+  against PostgreSQL 16 locally and in CI; other major versions, real AWS
+  S3/KMS/IAM behaviour, and backup/restore are not exercised.
+- **No load/performance or browser end-to-end suite.** The deployment smoke test
+  is an HTTP-level flow, not a load test.
 - **No real-document segmentation accuracy measurement** — no labeled benchmark
   exists.
 
@@ -523,9 +623,18 @@ See [`docs/security.md`](docs/security.md) for the threat model and full detail.
 - The code sandbox is a **baseline** subprocess isolation, not a reviewed
   multi-tenant boundary. Do not execute untrusted code on it.
 - DNS-rebinding defense is mitigated, not eliminated.
-- PostgreSQL authorization semantics are unvalidated; the SQLite queue uses
-  `.with_for_update()`, which is a no-op on SQLite, so concurrent SQLite workers
-  could double-claim jobs.
+- PostgreSQL 16 is validated for schema, authorization-adjacent queries, and
+  multi-worker queue claiming (local and CI). That is not a substitute for
+  environment-specific hardening such as row-level security, least-privilege
+  database roles, or network controls.
+- **Production startup fails closed** on a missing/placeholder secret, a SQLite
+  database URL, a wildcard/missing CORS allowlist, or missing trusted hosts.
+  Containers run non-root on read-only roots, with internal-only database and
+  worker networks. See [`docs/deployment.md`](docs/deployment.md) and
+  [`docs/production-checklist.md`](docs/production-checklist.md).
+- **Storage encryption is provider-enforced.** The S3 adapter can request
+  `AES256`/`aws:kms`, but no encryption guarantee is claimed unless the bucket
+  or volume actually enforces it.
 - **Dependency advisories:** `npm audit` reports 2 moderate advisories in
   `react-router` 6.x (open redirect via `<Link>`/`useNavigate`, and an SSR
   hydration issue). This app is a pure SPA with no SSR and does not consume
@@ -568,7 +677,11 @@ These are real and deliberately visible:
 9. **Mastery (BKT) is uncalibrated**, marked `provisional-v1`.
 10. **Segmentation accuracy on real documents is unestablished** — heuristic
     rules, no labeled benchmark.
-11. **PostgreSQL unvalidated**; **backup/restore not implemented**.
+11. **Backup/restore and cloud deployment are not implemented/verified.** The
+    Compose stack is production-like and locally verified, but has not been
+    deployed to a real environment; there is no automated backup, TLS edge, or
+    autoscaling. Local object storage is not shared across hosts (use
+    S3-compatible storage for multi-host).
 12. **Frontend tests are component-level only** — 58 Vitest tests cover the main
     UI state paths with a mocked API client; there is no browser end-to-end
     suite in CI.

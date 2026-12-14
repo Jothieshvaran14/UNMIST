@@ -1,0 +1,11 @@
+# Development, testing, and CI dependencies. Runtime pins live in
+# requirements.txt so the production image never installs test tooling.
+-r requirements.txt
+
+pytest==8.4.2
+pytest-cov==6.2.1
+flake8==7.3.0
+isort==7.0.0
+mypy==1.18.2
+bandit==1.9.4
+Faker==37.11.0

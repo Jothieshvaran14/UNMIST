@@ -21,12 +21,6 @@ python-dateutil==2.9.0
 pytz==2025.2
 # Pillow is used for image *validation* (dimensions, integrity) at upload time.
 Pillow==10.4.0
-
-# Development / testing dependencies
-pytest==8.4.2
-pytest-cov==6.2.1
-flake8==7.3.0
-isort==7.0.0
-mypy==1.18.2
-bandit==1.9.4
-Faker==37.11.0
+# S3-compatible object storage (AWS S3, MinIO, or compatible). Only imported
+# when STORAGE_BACKEND=s3; the local backend needs no cloud SDK.
+boto3==1.43.126

@@ -31,6 +31,12 @@ _PLACEHOLDER_SECRETS = {
 }
 
 _VALID_ENVIRONMENTS = {"development", "test", "staging", "production"}
+# Supported database schemes. Production must use PostgreSQL; SQLite remains
+# available for lightweight local development and tests.
+_VALID_DATABASE_SCHEMES = {"sqlite", "postgresql", "postgresql+psycopg2"}
+# Object storage backends. Both implement the same private ``ObjectStore``
+# surface; the domain layer never knows which one is configured.
+_VALID_STORAGE_BACKENDS = {"local", "s3"}
 # PDF rasterization backends. "pypdfium2" is BSD-3-Clause/Apache-2.0 and
 # verified to render; "none" disables rasterization and fails PDFs needing it.
 _VALID_PDF_RASTERIZERS = {"pypdfium2", "none"}
@@ -98,13 +104,28 @@ def _env_set(name: str, default: str) -> frozenset[str]:
     return frozenset(tokens)
 
 
+def _origin_list(raw: Optional[str]) -> tuple[str, ...]:
+    """Parse an explicit CORS origin allowlist, preserving scheme and port."""
+    if not raw:
+        return ()
+    return tuple(origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip())
+
+
 @dataclass(frozen=True)
 class Settings:
     environment: str
     log_level: str
+    debug: bool
     database_url: str
     test_database_url: str
+    db_pool_size: int
+    db_max_overflow: int
+    db_pool_timeout_seconds: int
+    db_pool_recycle_seconds: int
+    db_connect_timeout_seconds: int
     secret_key: str
+    cors_allowed_origins: tuple[str, ...]
+    trusted_hosts: tuple[str, ...]
     access_token_ttl_seconds: int
     refresh_token_ttl_seconds: int
     token_audience: str
@@ -121,6 +142,28 @@ class Settings:
     storage_backend: str
     storage_local_dir: Path
     storage_bucket: Optional[str]
+    # S3-compatible storage (AWS S3, MinIO, or another compatible service).
+    # Credentials are supplied through environment/secrets, never defaults.
+    storage_s3_endpoint_url: str
+    storage_s3_region: str
+    storage_s3_bucket: str
+    storage_s3_access_key_id: str
+    storage_s3_secret_access_key: str
+    storage_s3_use_ssl: bool
+    storage_s3_addressing_style: str
+    storage_s3_server_side_encryption: str
+    storage_s3_kms_key_id: str
+    storage_s3_presign_expiry_seconds: int
+    storage_s3_connect_timeout_seconds: int
+    storage_s3_read_timeout_seconds: int
+    storage_s3_max_attempts: int
+    storage_s3_allow_ambient_credentials: bool
+    # Readiness probes must not hang forever when a dependency is unhealthy.
+    readiness_timeout_seconds: int
+    # Operational worker heartbeat. The worker writes this file atomically;
+    # container health checks read it. It is not a public API endpoint.
+    worker_health_file: Path
+    worker_health_stale_seconds: int
     job_max_attempts: int
     job_poll_interval_seconds: float
     # How long a claimed (running) job may go without progress before it is
@@ -221,6 +264,10 @@ def load_settings() -> Settings:
             f"ENVIRONMENT must be one of {sorted(_VALID_ENVIRONMENTS)}, got {environment!r}"
         )
 
+    debug = _env_bool("DEBUG", False)
+    if environment == "production" and debug:
+        raise ConfigurationError("DEBUG must be false in production.")
+
     secret_key = _env("SECRET_KEY") or ""
     if environment == "production":
         if secret_key in _PLACEHOLDER_SECRETS:
@@ -232,14 +279,104 @@ def load_settings() -> Settings:
 
     database_url = _env("DATABASE_URL")
     if not database_url:
+        if environment == "production":
+            raise ConfigurationError(
+                "DATABASE_URL is required in production; SQLite is not a production database."
+            )
         default_db = (
             "sqlite:///./data/unmist_test.db"
             if environment == "test"
             else "sqlite:///./data/unmist.db"
         )
         database_url = default_db
+    scheme = database_url.split(":", 1)[0].strip().lower()
+    if scheme not in _VALID_DATABASE_SCHEMES:
+        raise ConfigurationError(
+            f"DATABASE_URL must use one of {sorted(_VALID_DATABASE_SCHEMES)}, got {scheme!r}"
+        )
+    if environment == "production" and scheme.startswith("sqlite"):
+        raise ConfigurationError(
+            "SQLite cannot be used in production; set DATABASE_URL to a PostgreSQL URL."
+        )
 
-    storage_local = Path(_env("STORAGE_LOCAL_DIR") or "./data/storage")
+    cors_allowed_origins = _origin_list(_env("CORS_ALLOWED_ORIGINS"))
+    if environment == "production":
+        if not cors_allowed_origins:
+            raise ConfigurationError(
+                "CORS_ALLOWED_ORIGINS must list the trusted frontend origin(s) in production."
+            )
+        if "*" in cors_allowed_origins:
+            raise ConfigurationError(
+                "CORS_ALLOWED_ORIGINS must not contain '*' in production; list explicit origins."
+            )
+
+    trusted_hosts = tuple(
+        host.strip() for host in (_env("TRUSTED_HOSTS") or "").split(",") if host.strip()
+    )
+    if environment == "production":
+        if not trusted_hosts:
+            raise ConfigurationError(
+                "TRUSTED_HOSTS must list the public hostname(s) in production."
+            )
+        if "*" in trusted_hosts:
+            raise ConfigurationError(
+                "TRUSTED_HOSTS must not contain '*' in production; list explicit hostnames."
+            )
+
+    storage_backend = (_env("STORAGE_BACKEND") or "local").strip().lower()
+    if storage_backend not in _VALID_STORAGE_BACKENDS:
+        raise ConfigurationError(
+            f"STORAGE_BACKEND must be one of {sorted(_VALID_STORAGE_BACKENDS)}, "
+            f"got {storage_backend!r}"
+        )
+    storage_local_raw = _env("STORAGE_LOCAL_DIR")
+    if environment == "production" and storage_backend == "local" and not storage_local_raw:
+        raise ConfigurationError(
+            "STORAGE_LOCAL_DIR must be set explicitly when STORAGE_BACKEND=local in production."
+        )
+    storage_local = Path(storage_local_raw or "./data/storage")
+
+    storage_s3_bucket = (_env("STORAGE_S3_BUCKET") or _env("STORAGE_BUCKET") or "").strip()
+    storage_s3_region = (_env("STORAGE_S3_REGION") or _env("STORAGE_REGION") or "").strip()
+    storage_s3_access_key_id = (_env("STORAGE_S3_ACCESS_KEY_ID") or "").strip()
+    storage_s3_secret_access_key = (_env("STORAGE_S3_SECRET_ACCESS_KEY") or "").strip()
+    storage_s3_allow_ambient = _env_bool("STORAGE_S3_ALLOW_AMBIENT_CREDENTIALS", False)
+    if storage_backend == "s3":
+        if not storage_s3_bucket:
+            raise ConfigurationError("STORAGE_S3_BUCKET is required when STORAGE_BACKEND=s3.")
+        if not storage_s3_region:
+            raise ConfigurationError("STORAGE_S3_REGION is required when STORAGE_BACKEND=s3.")
+        has_explicit_credentials = bool(
+            storage_s3_access_key_id and storage_s3_secret_access_key
+        )
+        if bool(storage_s3_access_key_id) != bool(storage_s3_secret_access_key):
+            raise ConfigurationError(
+                "STORAGE_S3_ACCESS_KEY_ID and STORAGE_S3_SECRET_ACCESS_KEY must be set together."
+            )
+        if (
+            environment == "production"
+            and not has_explicit_credentials
+            and not storage_s3_allow_ambient
+        ):
+            raise ConfigurationError(
+                "S3 credentials must be supplied through secrets in production "
+                "(or set STORAGE_S3_ALLOW_AMBIENT_CREDENTIALS=true to use the "
+                "platform's workload identity)."
+            )
+    addressing_style = (_env("STORAGE_S3_ADDRESSING_STYLE") or "auto").strip().lower()
+    if addressing_style not in {"auto", "path", "virtual"}:
+        raise ConfigurationError(
+            "STORAGE_S3_ADDRESSING_STYLE must be one of ['auto', 'path', 'virtual']"
+        )
+    sse = (_env("STORAGE_S3_SERVER_SIDE_ENCRYPTION") or "").strip()
+    if sse not in {"", "AES256", "aws:kms"}:
+        raise ConfigurationError(
+            "STORAGE_S3_SERVER_SIDE_ENCRYPTION must be empty, 'AES256', or 'aws:kms'"
+        )
+    if (_env("STORAGE_S3_KMS_KEY_ID") or "").strip() and sse != "aws:kms":
+        raise ConfigurationError(
+            "STORAGE_S3_KMS_KEY_ID requires STORAGE_S3_SERVER_SIDE_ENCRYPTION=aws:kms"
+        )
 
     # Validate preprocessing settings at startup so a bad deploy fails fast
     # instead of failing at request/job time.
@@ -298,9 +435,17 @@ def load_settings() -> Settings:
     return Settings(
         environment=environment,
         log_level=(_env("LOG_LEVEL") or "INFO").upper(),
+        debug=debug,
         database_url=database_url,
         test_database_url=_env("TEST_DATABASE_URL") or "sqlite:///./data/unmist_test.db",
+        db_pool_size=_env_int("DB_POOL_SIZE", 10, 1, 100),
+        db_max_overflow=_env_int("DB_MAX_OVERFLOW", 10, 0, 100),
+        db_pool_timeout_seconds=_env_int("DB_POOL_TIMEOUT_SECONDS", 30, 1, 300),
+        db_pool_recycle_seconds=_env_int("DB_POOL_RECYCLE_SECONDS", 1800, 0, 86400),
+        db_connect_timeout_seconds=_env_int("DB_CONNECT_TIMEOUT_SECONDS", 5, 1, 60),
         secret_key=secret_key or "insecure-development-secret-do-not-use-in-production",
+        cors_allowed_origins=cors_allowed_origins,
+        trusted_hosts=trusted_hosts,
         access_token_ttl_seconds=_env_int("ACCESS_TOKEN_TTL_SECONDS", 900, 60, 86400),
         refresh_token_ttl_seconds=_env_int(
             "REFRESH_TOKEN_TTL_SECONDS", 604800, 60, 31536000
@@ -316,9 +461,36 @@ def load_settings() -> Settings:
         retrieval_respect_robots=_env_bool("RETRIEVAL_RESPECT_ROBOTS", True),
         retrieval_user_agent=_env("RETRIEVAL_USER_AGENT") or "UnmistBot/0.1",
         llm_provider=(_env("LLM_PROVIDER") or "none").strip().lower(),
-        storage_backend=(_env("STORAGE_BACKEND") or "local").strip().lower(),
+        storage_backend=storage_backend,
         storage_local_dir=storage_local,
-        storage_bucket=_env("STORAGE_BUCKET"),
+        storage_bucket=storage_s3_bucket or None,
+        storage_s3_endpoint_url=(_env("STORAGE_S3_ENDPOINT_URL") or "").strip(),
+        storage_s3_region=storage_s3_region,
+        storage_s3_bucket=storage_s3_bucket,
+        storage_s3_access_key_id=storage_s3_access_key_id,
+        storage_s3_secret_access_key=storage_s3_secret_access_key,
+        storage_s3_use_ssl=_env_bool("STORAGE_S3_USE_SSL", True),
+        storage_s3_addressing_style=addressing_style,
+        storage_s3_server_side_encryption=sse,
+        storage_s3_kms_key_id=(_env("STORAGE_S3_KMS_KEY_ID") or "").strip(),
+        storage_s3_presign_expiry_seconds=_env_int(
+            "STORAGE_S3_PRESIGN_EXPIRY_SECONDS", 300, 1, 604800
+        ),
+        storage_s3_connect_timeout_seconds=_env_int(
+            "STORAGE_S3_CONNECT_TIMEOUT_SECONDS", 5, 1, 60
+        ),
+        storage_s3_read_timeout_seconds=_env_int(
+            "STORAGE_S3_READ_TIMEOUT_SECONDS", 30, 1, 300
+        ),
+        storage_s3_max_attempts=_env_int("STORAGE_S3_MAX_ATTEMPTS", 3, 1, 10),
+        storage_s3_allow_ambient_credentials=storage_s3_allow_ambient,
+        readiness_timeout_seconds=_env_int("READINESS_TIMEOUT_SECONDS", 5, 1, 60),
+        worker_health_file=Path(
+            _env("WORKER_HEALTH_FILE") or "./data/worker-health.json"
+        ),
+        worker_health_stale_seconds=_env_int(
+            "WORKER_HEALTH_STALE_SECONDS", 120, 10, 86400
+        ),
         job_max_attempts=_env_int("JOB_MAX_ATTEMPTS", 3, 1, 20),
         job_poll_interval_seconds=float(
             _env("JOB_POLL_INTERVAL_SECONDS") or "1.0"

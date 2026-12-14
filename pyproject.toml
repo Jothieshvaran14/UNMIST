@@ -31,6 +31,8 @@ dependencies = [
     "pytz==2025.2",
     # Pillow is used for image *validation* (dimensions, integrity) at upload time.
     "Pillow==10.4.0",
+    # S3-compatible object storage; imported only when STORAGE_BACKEND=s3.
+    "boto3==1.43.126",
 ]
 
 [project.optional-dependencies]

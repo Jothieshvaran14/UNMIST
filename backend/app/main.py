@@ -2,28 +2,25 @@
 
 from __future__ import annotations
 
-import os
 import time
 import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 
 from . import __version__
 from .api.v1 import auth, documents, graph, knowledge, learning, orgs, overview, profiles
 from .config import get_settings
+from .db import get_session_factory
 from .errors import register_error_handlers
 from .logging import configure_logging, get_logger, set_correlation_id
 from .schemas.common import HealthResponse
+from .services.health import readiness
 
 _logger = get_logger("unmist.main")
-
-
-def _cors_origins() -> list[str]:
-    raw = os.environ.get("CORS_ALLOWED_ORIGINS", "")
-    return [origin.strip() for origin in raw.split(",") if origin.strip()]
 
 
 @asynccontextmanager
@@ -50,16 +47,22 @@ def create_app() -> FastAPI:
             "Authorization is enforced server-side for every operation."
         ),
         lifespan=lifespan,
+        debug=settings.debug,
         docs_url="/api/docs" if not settings.is_production else None,
         redoc_url="/api/redoc" if not settings.is_production else None,
-        openapi_url="/api/openapi.json",
+        openapi_url="/api/openapi.json" if not settings.is_production else None,
     )
 
-    origins = _cors_origins()
-    if origins:
+    if settings.trusted_hosts:
+        app.add_middleware(
+            TrustedHostMiddleware,
+            allowed_hosts=list(settings.trusted_hosts),
+        )
+
+    if settings.cors_allowed_origins:
         app.add_middleware(
             CORSMiddleware,
-            allow_origins=origins,
+            allow_origins=list(settings.cors_allowed_origins),
             allow_credentials=True,
             allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
             allow_headers=["Authorization", "Content-Type", "X-Request-ID", "X-Org-ID"],
@@ -118,6 +121,18 @@ def create_app() -> FastAPI:
     def healthz() -> JSONResponse:
         # Liveness only. Readiness checks dependencies and is intentionally separate.
         return JSONResponse({"status": "ok"})
+
+    @app.get("/readyz", tags=["system"])
+    def readyz() -> JSONResponse:
+        """Readiness: database and private object storage must be usable.
+
+        Returns 503 when a required dependency is unavailable so orchestrators
+        stop routing traffic, without making liveness fail (and restart a
+        process that is still alive).
+        """
+        result = readiness(get_session_factory(), settings)
+        status_code = 200 if result["status"] == "ready" else 503
+        return JSONResponse(result, status_code=status_code)
 
     return app
 

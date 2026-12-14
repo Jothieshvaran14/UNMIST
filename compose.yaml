@@ -1,0 +1,181 @@
+# Production-like Unmist stack (single host).
+#
+#   cp .env.production.example .env      # fill in every required value
+#   docker compose build
+#   docker compose up -d
+#
+# The backend, worker, and PostgreSQL are on an internal network and are not
+# published to the host. Only the frontend is reachable, and it proxies /api to
+# the backend on the same origin.
+#
+# Object storage defaults to the private local backend on a persistent volume.
+# That is durable on a single host but is not shared across hosts. For a
+# multi-host or multi-replica deployment, point the app at S3-compatible
+# storage (see compose.s3.yaml for a local validation example, and
+# docs/deployment.md for real object storage).
+#
+# Migrations run exactly once in the one-shot `migrate` service before any API
+# or worker replica starts. Do not run migrations from replicas.
+
+name: unmist
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-backend-environment: &backend-environment
+  ENVIRONMENT: production
+  DEBUG: "false"
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
+  DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-unmist}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-unmist}
+  DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
+  DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-10}
+  DB_CONNECT_TIMEOUT_SECONDS: ${DB_CONNECT_TIMEOUT_SECONDS:-5}
+  CORS_ALLOWED_ORIGINS: ${PUBLIC_ORIGIN:-http://localhost:8080}
+  TRUSTED_HOSTS: ${TRUSTED_HOSTS:-localhost,127.0.0.1}
+  RETRIEVAL_ALLOWED_HOSTS: ${RETRIEVAL_ALLOWED_HOSTS:-}
+  STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
+  STORAGE_LOCAL_DIR: ${STORAGE_LOCAL_DIR:-/app/data/storage}
+  PDF_RASTERIZER: pypdfium2
+  OCR_PROVIDER: ${OCR_PROVIDER:-none}
+  OCR_LOCAL_FILES_ONLY: ${OCR_LOCAL_FILES_ONLY:-false}
+  JOB_POLL_INTERVAL_SECONDS: ${JOB_POLL_INTERVAL_SECONDS:-1.0}
+  JOB_LEASE_SECONDS: ${JOB_LEASE_SECONDS:-300}
+  WORKER_HEALTH_FILE: /tmp/worker-health.json
+  WORKER_HEALTH_STALE_SECONDS: ${WORKER_HEALTH_STALE_SECONDS:-120}
+  WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
+  FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-*}
+
+x-app-hardening: &app-hardening
+  security_opt:
+    - no-new-privileges:true
+  logging: *default-logging
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-unmist}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-unmist}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    logging: *default-logging
+
+  migrate:
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+      args:
+        INSTALL_OCR: ${INSTALL_OCR:-false}
+    image: unmist-backend:local
+    command: ["/app/docker/migrate.sh"]
+    environment: *backend-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - internal
+    restart: "no"
+    <<: *app-hardening
+
+  backend:
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+      args:
+        INSTALL_OCR: ${INSTALL_OCR:-false}
+    image: unmist-backend:local
+    restart: unless-stopped
+    stop_grace_period: 30s
+    init: true
+    environment: *backend-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - app_data:/app/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    networks:
+      - edge
+      - internal
+    <<: *app-hardening
+
+  worker:
+    image: unmist-backend:local
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+      args:
+        INSTALL_OCR: ${INSTALL_OCR:-false}
+    command: ["python", "-m", "app.workers.runner"]
+    restart: unless-stopped
+    stop_grace_period: 60s
+    init: true
+    environment: *backend-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - app_data:/app/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.workers.runner", "--health-check"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    <<: *app-hardening
+
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/frontend.Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
+        VITE_API_TIMEOUT_MS: ${VITE_API_TIMEOUT_MS:-20000}
+    image: unmist-frontend:local
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-8080}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+    networks:
+      - edge
+    <<: *app-hardening
+
+volumes:
+  postgres_data:
+  app_data:
+
+networks:
+  edge:
+  internal:
+    internal: true

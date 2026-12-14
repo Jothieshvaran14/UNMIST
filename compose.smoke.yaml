@@ -1,0 +1,28 @@
+# Disposable smoke-test override.
+#
+#   docker compose -f compose.yaml -f compose.smoke.yaml -p unmist-smoke up -d
+#   python scripts/smoke_deployment.py --base-url http://localhost:18082
+#   docker compose -f compose.yaml -f compose.smoke.yaml -p unmist-smoke down -v
+#
+# OCR_PROVIDER=fake is a deterministic test double and is refused when
+# ENVIRONMENT=production, so this file deliberately runs the stack as
+# `staging`. Never use it for a real deployment.
+
+services:
+  migrate:
+    environment:
+      ENVIRONMENT: staging
+      OCR_PROVIDER: fake
+      OCR_LOCAL_FILES_ONLY: "true"
+
+  backend:
+    environment:
+      ENVIRONMENT: staging
+      OCR_PROVIDER: fake
+      OCR_LOCAL_FILES_ONLY: "true"
+
+  worker:
+    environment:
+      ENVIRONMENT: staging
+      OCR_PROVIDER: fake
+      OCR_LOCAL_FILES_ONLY: "true"

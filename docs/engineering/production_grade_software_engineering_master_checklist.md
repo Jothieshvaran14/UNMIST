@@ -1154,22 +1154,43 @@ are the generic target, not a claim about this repository.
 -   [x] **§2 Environment-variable validation at startup** —
     `app.config` validates settings and refuses placeholder secrets and
     test doubles (e.g. the `fake` OCR provider) when `ENVIRONMENT=production`.
--   [x] **§2 Dependency pinning** — exact pins in `requirements.txt`;
+-   [x] **§2 Dependency pinning** — exact pins in `requirements.txt`
+    (runtime) with test/lint tooling split into `requirements-dev.txt`;
     `package-lock.json` committed and installed with `npm ci`.
 -   [x] **§3 Automated CI on every push/PR** — `.github/workflows/ci.yml`:
     `checks` (lint, isort, mypy, migrations + `scripts/verify_migration.py`,
     full pytest, bandit SAST at medium+, informational all-severity bandit and
-    `pip-audit`), `security` (gitleaks full-history secret scan), and
-    `frontend` (typecheck, Vitest component tests, production build, **gating**
+    `pip-audit`), `postgres` (PostgreSQL 16 services, migration verification,
+    full backend suite), `containers` (Docker builds, Compose validation,
+    non-root/dev-tool checks, deployment smoke), `security` (gitleaks
+    full-history secret scan), and `frontend` (typecheck, Vitest component
+    tests, production build, **gating**
     `npm audit --omit=dev --audit-level=high`, informational full audit).
-    The three jobs were verified green on GitHub Actions run `42575430632`
-    (commit `89bfc0abf8f0dff6f2def9f75ef05f471ff83df5`).
+    Earlier jobs were verified green on run `42575430632` (commit
+    `89bfc0abf8f0dff6f2def9f75ef05f471ff83df5`); the Batch D jobs are
+    configured and awaiting their first run.
 -   [x] **§3 Database migration validation** — `alembic upgrade head` then
-    `scripts/verify_migration.py` (33 tables: migration schema == ORM
-    metadata), in CI and locally; upgrade → downgrade → re-upgrade clean.
--   [x] **§16 Unit and integration tests** — 307 passed, 1 skipped on
-    Python 3.10 / SQLite, reproduced locally and in CI; plus 33 Vitest +
-    Testing Library frontend component tests in 9 files (mocked API client).
+    `scripts/verify_migration.py` (34 tables; migration schema == ORM
+    metadata), in CI and locally on SQLite and PostgreSQL 16.
+-   [x] **§3 Reproducible deployment artifacts** — multi-stage non-root
+    backend/frontend images, a production-like Compose stack with PostgreSQL,
+    a one-shot migration service, worker, private storage, healthchecks,
+    volumes, restart policies, and internal-only service networks.
+-   [x] **§6 PostgreSQL validation** — PostgreSQL 16 full suite **387 passed /
+    1 skipped**, fresh migration from empty to head `f3a9c1d7e2b4`,
+    `verify_migration.py` (35 tables incl. `alembic_version`), and dedicated
+    regression tests for JSON, timestamps, cascades, idempotency, rollback,
+    and `FOR UPDATE SKIP LOCKED` claiming. Locally verified; CI job added.
+-   [x] **§7 Health and readiness** — `/healthz` liveness independent of
+    dependencies; `/readyz` bounded database + storage checks; separate worker
+    heartbeat probe; graceful shutdown on SIGTERM.
+-   [x] **§16 Unit and integration tests** — **378 passed / 10 skipped** on
+    SQLite and **387 passed / 1 skipped** on PostgreSQL 16, plus 58 Vitest +
+    Testing Library frontend component tests in 14 files (mocked API client).
+-   [x] **§17 Deployment smoke testing** — `scripts/smoke_deployment.py`
+    exercises startup, DB connectivity, auth, protected access, upload,
+    preprocessing, OCR, segmentation, graph retrieval, assessment, review, and
+    deletion with disposable data; restart-in-flight and two-worker runs passed.
 -   [x] **§16 Authorization and tenant-isolation tests** —
     `test_cross_tenant_authorization.py` plus owner-scoping assertions
     across the document, topic, question and portfolio suites.
@@ -1238,7 +1259,12 @@ are the generic target, not a claim about this repository.
     implemented; recovery has never been exercised.
 -   [ ] **§4/§16 Load, stress, soak, capacity testing** — none performed;
     no latency or throughput has been measured.
--   [ ] **§6 PostgreSQL validation** — only SQLite has ever been run.
+-   [ ] **§6 PostgreSQL versions beyond 16** — only PostgreSQL 16 has been
+    exercised; other major versions, managed-service tuning, and provider
+    failover are unverified.
+-   [ ] **§3 Actual production deployment** — the Compose stack is
+    production-like and locally smoke-tested, but no cloud/public environment,
+    TLS edge, monitoring, backup automation, or load test has been run.
 -   [ ] **§15 Observability beyond structured logs** — JSON logs with
     correlation IDs exist; no metrics, tracing, or alerting.
 -   [ ] **§14 Supply-chain hardening** — no SBOM, image signing, or

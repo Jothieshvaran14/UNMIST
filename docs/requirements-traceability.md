@@ -145,12 +145,12 @@ production-readiness gap report. Two verified cross-tenant defects were fixed.
 | R-F4 | Reviewer corrections survive both an explicit reprocess and a job redelivery; segment identity stable; no duplicate segments or region links | `segmentation_pipeline.py` | same | Working |
 | R-F5 | End-to-end tenant isolation: a second tenant gets 404 (no id disclosure) at every document read/write; list endpoint omits it | `api/v1/documents.py` | same | Working |
 | R-F6 | Org scoping enforced server-side on ingestion (member 201 with `org_id`; non-member refused) | `api/v1/documents.py` (`_authorize_org_write`) | same | Working |
-| R-F7 | Migration chain re-validated: fresh upgrade, stepwise downgrade, re-upgrade, model-vs-migration match, dedupe constraints confirmed in the migrated schema | `migrations/versions/*`, `verify_migration.py`, `verify_region_uid.py` | Checkpoint F run (see `testing.md`) | Working (SQLite only) |
+| R-F7 | Migration chain re-validated: fresh upgrade, stepwise downgrade, re-upgrade, model-vs-migration match, dedupe constraints confirmed in the migrated schema | `migrations/versions/*`, `verify_migration.py`, `verify_region_uid.py` | Checkpoint F run (see `testing.md`); PostgreSQL 16 rerun in Batch D | Working (SQLite + PostgreSQL) |
 | R-F8 | `GET /api/v1/topics` scoped to the caller's own personal topics + orgs they belong to | `graph_service.list_topics` (`viewer_id`), `authorize_topic_access` | `test_cross_tenant_authorization.py` (3 scenarios) | Working (fixed in F) |
 | R-F9 | Question/assessment routes enforce object-level authorization; `reference_answer` never disclosed cross-tenant; questions cannot be attached to a topic the caller cannot write | `api/v1/learning.py` (`_load_authorized_question`, `_authorize_rubric_org`) | same (6 scenarios) | Working (fixed in F) |
 | R-F10 | Document deletion and cleanup reachable through the product | `api/v1/documents.py` (`DELETE /documents/{id}`); `ingestion.enqueue_deletion`; `services/documents/purge.py` | `test_documents_ocr_trigger_and_deletion.py` (route, idempotency, IDOR, storage+row purge, stale-job refusal, lease loss, tombstone visibility, tenant isolation) | Working (implemented in Checkpoint G completion; SQLite only) |
 | R-F11 | OCR triggerable through the application | `api/v1/documents.py` (`POST /documents/{id}/ocr`) → `ingestion.enqueue_ocr` | `test_documents_ocr_trigger_and_deletion.py` (202 + job, 409 pre-preprocess, IDOR 404, in-flight idempotency, audit) | Working (implemented in Checkpoint G completion) |
-| R-F12 | PostgreSQL validation | — | — | **Not performed** — no server or driver available; nothing provisioned |
+| R-F12 | PostgreSQL validation | `backend/app/db.py`, migrations, `scripts/verify_migration.py` | PostgreSQL 16 full suite (387 passed / 1 skipped), `test_postgres_integration.py`, CI `postgres` job | Working (PostgreSQL 16, local + CI) |
 
 ## F. Assessment & grading
 
@@ -233,5 +233,5 @@ production-readiness gap report. Two verified cross-tenant defects were fixed.
 | CI security scanning (SAST / secret / dependency scanning) | Implemented | Bandit SAST gates at medium+ (all-severity run informational), gitleaks scans full git history, production `npm audit` gates, `pip-audit` and full `npm audit` are informational; fuzzing and license-policy gates are not configured |
 | Hardened multi-tenant sandbox | Not implemented | Baseline subprocess isolation only |
 | Calibrated mastery model | Not implemented | Fixed defaults, marked `provisional-v1` |
-| Email delivery / S3 storage | Not implemented | Local storage backend only |
-| PostgreSQL validation | Not implemented here | ORM is dialect-agnostic; only SQLite exercised in this environment |
+| Email delivery / cloud deployment | Not implemented | No transactional email; no cloud/production deployment performed |
+| PostgreSQL validation | Implemented (PostgreSQL 16) | Full migration chain and backend suite pass against real PostgreSQL 16 locally and in CI; other versions unverified |

@@ -7,6 +7,7 @@ Delivery is at-least-once; handlers must be idempotent. Jobs carry an
 
 from __future__ import annotations
 
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
@@ -91,7 +92,14 @@ def claim_next(
     )
     if job_type:
         query = query.where(Job.job_type == job_type)
-    query = query.order_by(Job.created_at.asc()).limit(1).with_for_update()
+    query = query.order_by(Job.created_at.asc()).limit(1)
+    # PostgreSQL: skip rows already locked by another worker instead of
+    # blocking. This lets several worker replicas claim independent jobs
+    # concurrently; the lease (started_at) still protects crash recovery.
+    # SQLite has no row-level locking and ignores FOR UPDATE.
+    dialect = session.get_bind().dialect.name
+    if dialect == "postgresql":
+        query = query.with_for_update(skip_locked=True)
     job = session.execute(query).scalar_one_or_none()
     if job is None:
         return None
@@ -251,12 +259,27 @@ def run_once(
         session.close()
 
 
-def run_forever(session_factory: sessionmaker[Session], *, poll_interval: float = 1.0) -> None:
-    while True:
+def run_forever(
+    session_factory: sessionmaker[Session],
+    *,
+    poll_interval: float = 1.0,
+    stop_event: Optional[threading.Event] = None,
+) -> None:
+    """Poll the queue until stopped.
+
+    ``stop_event`` is any object exposing ``is_set()``/``wait(timeout)`` (a
+    ``threading.Event`` in the worker entrypoint). It makes SIGTERM/SIGINT
+    shutdown prompt between jobs instead of waiting for the next sleep to
+    finish; a job already running is allowed to complete its transaction.
+    """
+    while stop_event is None or not stop_event.is_set():
         try:
             run_once(session_factory)
         except Exception:  # noqa: BLE001 - keep the worker alive
             from ..logging import get_logger
 
             get_logger("unmist.worker").exception("Job execution failed")
-        time.sleep(poll_interval)
+        if stop_event is None:
+            time.sleep(poll_interval)
+        else:
+            stop_event.wait(poll_interval)

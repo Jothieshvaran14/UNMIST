@@ -214,18 +214,23 @@ Implemented in `services/knowledge/retrieval.py`, tested in
 
 - **Audit trail** (`services/audit.py`): append-only `audit_events` with
   **secret redaction** before persistence.
-- **Secrets** are read from environment variables; `.env` is git-ignored and
-  `.env.example` carries no real values.
+- **Secrets** are read from environment variables; `.env` is git-ignored,
+  `.env.example` and `.env.production.example` carry placeholders only, and no
+  secret is copied into an image layer or the frontend build. The production
+  template requires `SECRET_KEY` and the database password to be replaced.
 - **Production startup checks** (`config.py`): a placeholder or short
-  `SECRET_KEY` in production **aborts startup** instead of running insecurely.
+  `SECRET_KEY`, a SQLite `DATABASE_URL`, a wildcard/missing CORS allowlist,
+  missing `TRUSTED_HOSTS`, `DEBUG=true`, the `fake` OCR provider, or incomplete
+  S3 credentials in production **abort startup** instead of running insecurely.
 - **No fabricated data**: extraction and diagnosis return `insufficient_evidence`
   rather than guessing; model-generated content is kept separate from verified
   graph content and labeled.
 - **Private document storage** (`services/storage.py`): uploaded originals and
   derived page artifacts are stored under app-generated opaque keys — never the
-  user's filename — in a private local root. The store has no public URLs, no
-  listing, and is only reachable through an authorized API path. Originals are
-  immutable (`put` refuses overwrite) and reads verify the content hash.
+  user's filename. The local backend uses a private root; the S3 backend writes
+  private objects with conditional immutable puts. Neither has public URLs or
+  listing. Originals are immutable (`put` refuses overwrite) and reads verify
+  the content hash.
 - **Untrusted uploads**: format is decided by magic bytes and confirmed by a
   real parser, never by the client's MIME type or filename; the extension must
   agree or the upload is rejected. Oversized bodies are rejected while
@@ -247,19 +252,21 @@ Implemented in `services/knowledge/retrieval.py`, tested in
 
 ### Limitations
 
-- **No encryption at rest or field-level encryption** beyond what the database
-  provides. TLS in transit is expected to be terminated at the proxy/load
-  balancer. Not implemented in-app.
+- **No application-level encryption at rest or field-level encryption.** Local
+  storage relies on volume/disk encryption; the S3 adapter can request
+  `AES256`/`aws:kms`, but the guarantee is the provider's. TLS in transit is
+  expected to be terminated at the proxy/load balancer; the Compose stack does
+  not include a TLS edge. Not implemented in-app.
 - **No PII export/erasure (GDPR) endpoints.** Not implemented.
 - **Document deletion exists but is immediate — there is no retention
   schedule.** `DELETE /documents/{id}` now drives an idempotent purge
   (`document.purge` handler): the document's own storage objects are removed
   before its derived rows, then a `deleted` tombstone is written under a lease
   check; reads of a purged document return 404 and the library list excludes
-  it. Covered by `test_documents_ocr_trigger_and_deletion.py`. Still missing:
-  `Org.data_retention_days` is a stored column nothing reads, so there is no
-  *scheduled* retention enforcement, and no PII export/erasure endpoint (see
-  above). Erasure on PostgreSQL is unvalidated.
+  it. Covered by `test_documents_ocr_trigger_and_deletion.py`, including on
+  PostgreSQL. Still missing: `Org.data_retention_days` is a stored column
+  nothing reads, so there is no *scheduled* retention enforcement, and no PII
+  export/erasure endpoint (see above).
 
 ## Frontend / UI (Phase E Batch A)
 
@@ -286,8 +293,50 @@ and no new data exposure. The security-relevant properties are:
 
 **Limitations:** there is no automated accessibility or cross-browser suite, and
 the dark theme was checked through the accessibility tree and computed styles,
-not a pixel-level visual regression suite. CSP, SRI, and security-header
-configuration remain deployment concerns (Batch E).
+not a pixel-level visual regression suite. CSP and security headers are now
+configured for the container deployment (`docker/nginx.conf`): SPA fallback,
+`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`,
+`Permissions-Policy`, and a same-origin CSP. HSTS is present but commented out
+until TLS terminates in front of the container; CDN/WAF configuration and
+cross-browser header verification remain deployment concerns.
+
+## Production configuration, secrets, and containers
+
+- **Environment separation.** `development`, `test`, `staging`, and
+  `production` are explicit. Development defaults (dev fallback secret, SQLite)
+  are refused in production. Docker Compose runs the app as `production`; the
+  disposable smoke override deliberately runs as `staging` with the `fake` OCR
+  provider, which production refuses.
+- **Fail-closed configuration.** Missing/invalid `DATABASE_URL`, a SQLite URL,
+  a placeholder or short `SECRET_KEY`, missing/`*` CORS origins, missing trusted
+  hosts, debug mode, the fake OCR provider, or incomplete/inconsistent S3
+  settings raise `ConfigurationError` at import time.
+- **Secrets handling.** Secrets arrive via environment/secret injection at
+  runtime; they are not in image layers, the repository, logs, or the frontend
+  bundle. The frontend only receives public `VITE_*` build values. Audit logging
+  redacts secret-shaped fields.
+- **Network boundaries.** Only the frontend publishes a port. PostgreSQL and the
+  worker sit on an `internal: true` network; the API is additionally on the edge
+  network to serve nginx's proxy. The browser talks to the API on the same
+  origin, so the access token is not sent cross-origin.
+- **Container hardening.** Both images run as non-root (backend UID 10001,
+  nginx UID 101), with `no-new-privileges`, read-only root filesystems, and
+  dedicated tmpfs mounts. The backend runtime image excludes
+  `requirements-dev.txt` tooling; CI asserts `pytest` is not importable.
+- **Health separation.** `/healthz` is liveness only and does not fail on a
+  transient database/storage outage. `/readyz` checks dependencies with a
+  wall-clock bound and returns stable reason codes without leaking credentials
+  or connection strings. The worker exposes health through a heartbeat file, not
+  the API.
+- **Startup ordering.** A one-shot migration service runs before replicas;
+  replicas never migrate. Restart policies and stop grace periods let in-flight
+  jobs finish.
+
+**Limitations:** the stack does not include TLS termination, rate limiting, a
+WAF, a secret manager integration, or automated backup. Those remain
+operator-supplied controls. A cloud deployment has not been performed or
+verified. See [`deployment.md`](deployment.md) and
+[`production-checklist.md`](production-checklist.md).
 
 ## Code sandbox
 
@@ -308,9 +357,12 @@ Implemented in `services/learning/sandbox.py`:
 
 ## Dependency & supply-chain posture
 
-- Backend dependencies are **pinned** in `requirements.txt`; frontend
-  dependencies are pinned by `package-lock.json`, which CI installs from with
-  `npm ci`.
+- Backend dependencies are **pinned** in `requirements.txt` (runtime only);
+  test/lint/CI tooling is split into `requirements-dev.txt`, so the production
+  image does not carry it. Frontend dependencies are pinned by
+  `package-lock.json`, which CI installs from with `npm ci`.
+- **Production images** are multi-stage, non-root, and built from pinned base
+  images; the runtime image is verified in CI to exclude dev/test tools.
 - **CI dependency scanning is configured:** the frontend job *gates* on
   `npm audit --omit=dev --audit-level=high` and reports a full `npm audit`
   informationally; the backend job reports `pip-audit` informationally
@@ -333,7 +385,7 @@ Implemented in `services/learning/sandbox.py`:
 | HS256 shared secret | Secret sprawl | Migrate to RS256/ES256 |
 | Sandbox not hardened | Code escape | Use container/VM isolation for untrusted code |
 | DNS rebinding not fully pinned | SSRF via rebind | Pin resolved IP per connection |
-| No encryption at rest | Data exposure on disk leak | Rely on disk/volume encryption |
+| No encryption at rest in-app | Data exposure on disk/bucket leak | Use volume/bucket encryption; optionally set `STORAGE_S3_SERVER_SIDE_ENCRYPTION` |
 | No GDPR export/erasure | Compliance | Add subject-access/erasure endpoints |
 | No fuzzing in CI | Parser/input edge cases may be missed | Add coverage-guided fuzzing for retrieval/extraction parsers |
 

@@ -12,9 +12,9 @@ HTTP  →  api/v1/*        (routers: auth, orgs, knowledge, graph, overview,
             ↓             (auth + RBAC dependencies in security/)
        services/*        (business logic; the only place transactions are managed)
             ↓
-       models/*          (SQLAlchemy 2.0 ORM; 33 tables)
+       models/*          (SQLAlchemy 2.0 ORM; 34 tables)
             ↓
-       db.py             (engine/session; SQLite dev, PostgreSQL prod)
+       db.py             (engine/session; SQLite dev/test, PostgreSQL 16 production)
 ```
 
 Rules:
@@ -274,7 +274,7 @@ It does not judge whether an answer is correct (that is assessment, out of
 scope), it does not change OCR evidence, and no heuristic it uses is claimed to
 be accurate on real documents.
 
-## Data model (33 tables)
+## Data model (34 tables)
 
 Grouped by domain:
 
@@ -345,17 +345,45 @@ both owner-scoped and audited (`document.ocr_requested`,
 SQLAlchemy 2.0 with a `UTCDateTime` type decorator normalizes datetimes so
 SQLite (naive) and PostgreSQL (aware) behave identically. SQLite enables
 foreign-key enforcement and WAL for local dev/tests; PostgreSQL uses normal
-pooling. **Only SQLite is exercised in this environment** — PostgreSQL is
-supported by the ORM layer but not verified here.
+pooling with pre-ping and explicit connect/pool/recycle timeouts.
+
+**PostgreSQL 16 is a validated target.** The full migration chain (6 revisions,
+head `f3a9c1d7e2b4`) and the full backend suite run against real PostgreSQL both
+locally and in CI; dedicated regression tests cover JSON, timezone-aware
+timestamps, FK cascade, unique idempotency, rollback, and `FOR UPDATE SKIP
+LOCKED` multi-worker claiming. This does not imply database-level multi-tenancy
+(no RLS) or backup/restore. See [`database.md`](database.md).
+
+## Runtime topology
+
+The repository ships two production images and a Compose deployment:
+
+- `docker/backend.Dockerfile` — multi-stage Python image shared by the API and
+  worker; non-root UID 10001; runtime-only dependencies plus the PDF rasterizer;
+  optional CPU-only TrOCR build arg.
+- `docker/frontend.Dockerfile` — Node build stage + unprivileged nginx serving
+  the static SPA, with same-origin `/api` proxying and SPA fallback.
+- `compose.yaml` — PostgreSQL 16, one-shot `migrate`, API, worker, frontend,
+  private `app_data` volume, edge/internal networks, healthchecks, restart
+  policies.
+- `compose.s3.yaml` — S3-compatible storage override for local validation.
+- `compose.smoke.yaml` — disposable stack with the fake OCR provider for the
+  end-to-end smoke test.
+
+Liveness (`/healthz`) is process-only; readiness (`/readyz`) checks database and
+storage with a wall-clock bound; the worker publishes a separate heartbeat file
+probed by its container healthcheck. Migrations run once before replicas, never
+from replicas. Full detail: [`deployment.md`](deployment.md).
 
 ## What is intentionally out of scope (for now)
 
 Equation *recognition*, answer reconstruction, grading-of-handwriting, a
-configured LLM, CI/CD deployment, a hardened multi-tenant code sandbox, and
-PostgreSQL validation. (Line-level OCR is implemented — see Checkpoint D — and
-question/answer *structure* segmentation is implemented as a rule baseline —
-see Checkpoint E. The React SPA and the interactive knowledge-graph workspace
-exist; see Checkpoint B/Phase E Batch B. Page-layout understanding, formula
-parsing/solving, graph authoring, and judging whether an answer is correct are
-not implemented.) Each has a fail-loud or clearly-marked boundary; see
-[`docs/product/feature-status.md`](product/feature-status.md).
+configured LLM, a hardened multi-tenant code sandbox, cloud/TLS/backup
+automation, and real-provider S3 verification. (Line-level OCR is implemented —
+see Checkpoint D — and question/answer *structure* segmentation is implemented
+as a rule baseline — see Checkpoint E. The React SPA, the interactive
+knowledge-graph workspace, and the production-like container/Compose stack
+exist.) Page-layout understanding, formula parsing/solving, graph authoring,
+and judging whether an answer is correct are not implemented. Each has a
+fail-loud or clearly-marked boundary; see
+[`product/feature-status.md`](product/feature-status.md).

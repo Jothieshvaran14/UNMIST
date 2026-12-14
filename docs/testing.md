@@ -7,9 +7,23 @@ $env:PYTHONPATH="backend"
 python -m pytest backend/tests -q
 ```
 
-Tests run against **SQLite** (in-memory-per-file) with foreign keys enforced,
-so they need no external services. The suite sets its own test environment in
-`conftest.py`; you do not need a `.env` file to run tests.
+Tests run against **SQLite** by default (in-memory-per-file) with foreign keys
+enforced, so they need no external services. The suite sets its own test
+environment in `conftest.py`; you do not need a `.env` file to run tests.
+
+To run the same suite against **PostgreSQL 16**:
+
+```powershell
+$env:PYTHONPATH="backend"
+$env:DATABASE_URL="postgresql+psycopg2://unmist:...@localhost:5432/unmist"
+$env:TEST_DATABASE_URL=$env:DATABASE_URL
+python -m alembic upgrade head
+python scripts/verify_migration.py $env:DATABASE_URL
+python -m pytest backend/tests -q
+```
+
+PostgreSQL-specific and S3-service tests are opt-in: they skip on SQLite and run
+when the corresponding service URL is configured.
 
 ### Frontend tests
 
@@ -52,11 +66,18 @@ test suite; real-model scoring is refused unless `--dataset-license` is given.
 
 ## Current state
 
-Last verified full run: **320 passed, 1 skipped** (the opt-in real-model OCR
-smoke test) on Python 3.10 / SQLite — reproduced locally and in CI.
+Last verified full runs on Python 3.10:
 
-The frontend suite is **58 tests in 14 files** (Vitest + Testing Library, jsdom)
-and passes in about 29 seconds locally. It is component-level only; see
+| Target | Result |
+| --- | --- |
+| SQLite (default) | **378 passed, 10 skipped** |
+| PostgreSQL 16 | **387 passed, 1 skipped** (opt-in real-model OCR smoke) |
+| S3 adapter against an S3-compatible service | **18 passed** |
+
+The 10 SQLite skips are the 8 PostgreSQL-specific regression tests plus the two
+S3-service tests; they run in the PostgreSQL/CI jobs. The frontend suite is
+**58 tests in 14 files** (Vitest + Testing Library, jsdom) and passes in about
+29 seconds locally. It is component-level only; see
 [What is not covered](#what-is-not-covered-honest-gaps).
 
 Test categories, reported separately:
@@ -246,28 +267,29 @@ Dedupe and integrity protections confirmed present in the **migrated** schema
 - `ocr_regions` — `UNIQUE(page_id, region_uid)`, 2 CHECK, 2 FK
 - `document_pages` — `UNIQUE(document_id, page_number)`, 2 CHECK, 1 FK
 
-**PostgreSQL-specific assumptions that remain unverified** (no server or
-`psycopg`/`asyncpg` driver is available in this environment; nothing was
-provisioned):
+**PostgreSQL validation (now performed).** The full Alembic chain and the full
+backend suite run against a real PostgreSQL 16 server, locally and in CI. The
+specific concerns previously listed are resolved and covered:
 
-- `server_default=sa.text('(CURRENT_TIMESTAMP)')` renders a SQLite-flavoured
-  parenthesised literal; its acceptance by PostgreSQL's DDL has not been run.
-- `jobs.claim_next` relies on `.with_for_update()`, a **no-op on SQLite** — so
-  the queue's row-level claim safety is only real on PostgreSQL.
-- `op.batch_alter_table(...)` is used throughout; on SQLite it recreates tables.
-- `sa.JSON()` column types and the `render_as_batch` migration mode in
-  `migrations/env.py` are SQLite-oriented.
-- Pool settings in `backend/app/db.py` apply only on the PostgreSQL branch and
-  have never been exercised.
+- The `CURRENT_TIMESTAMP` server default renders valid PostgreSQL DDL; the full
+  chain applies from an empty database to head `f3a9c1d7e2b4`.
+- `jobs.claim_next` uses `FOR UPDATE SKIP LOCKED` on PostgreSQL, and a regression
+  test proves two workers claim distinct rows and that an expired lease is
+  reclaimed.
+- `op.batch_alter_table(...)` migrations apply successfully on PostgreSQL.
+- `sa.JSON()` columns, timezone-aware timestamps, foreign-key cascades, unique
+  idempotency, and transaction rollback have dedicated PostgreSQL tests.
+- Pool settings in `backend/app/db.py` are exercised by the PostgreSQL run.
 
-The exact checks still required: add a CI job with a PostgreSQL service
-container and run `alembic upgrade head`, `scripts/verify_migration.py`, the
-constraint inspection above, and the full suite against it.
+`scripts/verify_migration.py` inspects the migrated PostgreSQL schema (35 tables
+including `alembic_version`, all mapped columns) and asserts the database is at
+the single migration head. CI runs the same checks in the `postgres` job.
 
 ## What is **not** covered (honest gaps)
 
-- **No PostgreSQL run.** The ORM layer is dialect-agnostic, but only SQLite is
-  exercised in this environment. A PostgreSQL integration job is not configured.
+- **PostgreSQL 16 only.** The full suite and migration chain pass on
+  PostgreSQL 16; other major versions and provider-specific behaviour (backup,
+  replication, managed-service tuning) are not exercised.
 - **No load / performance tests.**
 - **No fuzzing** of the retrieval or extraction parsers.
 - **No segmentation accuracy benchmark.** Checkpoint E is verified for
@@ -278,16 +300,18 @@ constraint inspection above, and the full suite against it.
   TrOCR model weights still cannot be downloaded in this environment (see
   [`feature-status.md`](product/feature-status.md)), so no real region set has
   been run through the segmenter.
-- **PostgreSQL is unvalidated** for the segmentation tables specifically (as for
-  every other table here); the migration and schema checks are SQLite-only.
+- **Segmentation tables are covered on PostgreSQL** by the full-suite run and
+  the migration/column verification; there is still no real-document accuracy
+  benchmark.
 - **Dependency audits, SAST, and secret scanning run in CI.** The frontend job
   gates on `npm audit --omit=dev --audit-level=high` (plus an informational full
   audit); the backend job gates on bandit at medium severity and above, reports
   an all-severity bandit run informationally, and reports `pip-audit`
   informationally — see [Continuous integration](#continuous-integration).
   Gitleaks scans the full git history. There is no fuzzing in CI.
-- **Frontend tests are component-level only.** 33 Vitest + Testing Library
-  tests cover protected-route redirect, question catalogue list/empty/error +
+- **Frontend tests are component-level only.** 58 Vitest + Testing Library
+  tests in 14 files cover protected-route redirect, question catalogue
+  list/empty/error +
   retry, learner answer-key redaction, attempt creation → submission →
   persisted results, the no-rubric guard, the document stage timeline, deletion
   honesty (202 vs. 404), segment confirm/correct, the Phase E shell (active
@@ -315,8 +339,8 @@ constraint inspection above, and the full suite against it.
   tombstone, retry-safety, refusal for non-pending documents, lost-lease stop,
   tenant isolation), a delete that races in-flight preprocessing/OCR/
   segmentation jobs, and one full dispatch through `job_service.run_once` with
-  the registered `document.purge` handler. Purge behaviour on **PostgreSQL** is
-  still unvalidated, as everything else database-related in this suite.
+  the registered `document.purge` handler. Purge behaviour also runs in the
+  PostgreSQL full-suite job.
 - **The upload → preprocess → OCR transition is exercised over HTTP** in
   `test_documents_workflow_e2e.py`, which posts to the real OCR trigger and
   then runs the registered handler.
@@ -324,14 +348,16 @@ constraint inspection above, and the full suite against it.
   checkpoint.** Two P0 cross-tenant defects were found and fixed
   (`test_cross_tenant_authorization.py`), but coverage there is still narrow —
   it targets the specific defects rather than a full role/tenant matrix.
-- **Job queue concurrency is untested beyond a single worker.** SQLite's
-  `.with_for_update()` is a no-op, so any multi-worker claim race is invisible
-  here and would need PostgreSQL to reproduce.
+- **Job queue concurrency is validated on PostgreSQL.** Two concurrent claimers
+  get distinct rows via `FOR UPDATE SKIP LOCKED`, and an expired lease is
+  reclaimed; these are covered by `test_postgres_integration.py`. On SQLite the
+  clause is a no-op, so multi-worker claim races are intentionally not claimed
+  there. The live Compose stack was also smoke-tested with two worker replicas.
 
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on pushes to `main` and on pull requests, as
-three jobs:
+five jobs:
 
 **`checks` (Python 3.10)**
 
@@ -347,6 +373,27 @@ three jobs:
 7. **bandit (all severities)** — informational; low-severity findings are
    reviewed rather than suppressed.
 8. **pip-audit** — informational only (`continue-on-error: true`).
+
+**`postgres` (Python 3.10 + PostgreSQL 16)**
+
+1. Starts `postgres:16-alpine` and an `adobe/s3mock` S3-compatible service as
+   job services.
+2. **`alembic upgrade head`** against PostgreSQL — full chain from empty.
+3. **`scripts/verify_migration.py`** against PostgreSQL — tables, columns, and
+   single-head assertion.
+4. **pytest** — the full backend suite with `DATABASE_URL` pointing at
+   PostgreSQL. PostgreSQL-specific and S3-service tests run here instead of
+   skipping; SQLite coverage remains in `checks`.
+
+**`containers`**
+
+1. Builds `docker/backend.Dockerfile` and `docker/frontend.Dockerfile`.
+2. Validates all three Compose combinations (`compose.yaml`, `+ compose.s3.yaml`,
+   `+ compose.smoke.yaml`).
+3. Container security checks: both images run non-root; `pytest` must not be
+   importable in the backend runtime image.
+4. Starts the disposable `compose.smoke.yaml` stack and runs
+   `scripts/smoke_deployment.py` against it, then tears it down.
 
 **`security`**
 
@@ -365,9 +412,10 @@ three jobs:
    audit.
 6. `npm audit` (full, including dev tooling) — informational only.
 
-CI includes **SAST**, **full-history secret scanning**, and
-**dependency-vulnerability scanning** as described above. It does **not**
-include fuzzing.
+CI includes **SAST**, **full-history secret scanning**,
+**dependency-vulnerability scanning**, **PostgreSQL integration tests**, and a
+**disposable deployment smoke test** as described above. It does **not** include
+fuzzing, browser end-to-end tests, or load/performance tests.
 
 ## Adding tests
 

@@ -46,15 +46,24 @@ def build_engine(settings: Settings, *, for_tests: bool = False) -> Engine:
         engine = create_engine(url, **kwargs)
         event.listen(engine, "connect", _sqlite_pragma)
     else:
-        engine = create_engine(
-            url,
-            pool_pre_ping=True,
-            pool_size=10,
-            max_overflow=10,
-            pool_timeout=30,
-            **kwargs,
-        )
+        # PostgreSQL: validate connections before use (a stale pooled connection
+        # after a database restart must not surface as a request failure), bound
+        # connection establishment, and recycle connections periodically.
+        kwargs["pool_pre_ping"] = True
+        kwargs["pool_size"] = settings.db_pool_size
+        kwargs["max_overflow"] = settings.db_max_overflow
+        kwargs["pool_timeout"] = settings.db_pool_timeout_seconds
+        kwargs["pool_recycle"] = settings.db_pool_recycle_seconds
+        kwargs["connect_args"] = {
+            "connect_timeout": settings.db_connect_timeout_seconds,
+        }
+        engine = create_engine(url, **kwargs)
     return engine
+
+
+def database_dialect(engine: Engine) -> str:
+    """Return the SQLAlchemy dialect name (``sqlite``, ``postgresql``, ...)."""
+    return engine.dialect.name
 
 
 _engine: Engine | None = None

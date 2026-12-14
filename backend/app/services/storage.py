@@ -68,6 +68,17 @@ class ObjectStore(ABC):
     def stat(self, key: str) -> ObjectStat:
         ...
 
+    def healthcheck(self) -> None:
+        """Verify the backend is reachable and writable.
+
+        Readiness uses this rather than only checking a cached client, because
+        a client object can exist while credentials, permissions, or the
+        bucket are unusable. The probe is removed immediately.
+        """
+        key = f"health/probe-{secrets.token_hex(12)}"
+        self.put(key, b"unmist-readiness-probe")
+        self.delete(key)
+
     def get_verified(self, key: str, expected_hash: str) -> bytes:
         """Return bytes after verifying the stored SHA-256 matches."""
         data = self.get(key)
@@ -200,6 +211,174 @@ class LocalObjectStore(ObjectStore):
         return ObjectStat(size_bytes=len(data), content_hash=hashlib.sha256(data).hexdigest())
 
 
+class S3ObjectStore(ObjectStore):
+    """Private S3-compatible object storage (AWS S3, MinIO, and compatible).
+
+    Objects are never made public: no ACLs or bucket policies are created by
+    this adapter, and there are no public URLs. Encryption at rest is applied
+    only when explicitly configured; the adapter does not claim it otherwise.
+    """
+
+    def __init__(self, settings: Settings):
+        try:
+            import boto3
+            from botocore.config import Config
+            from botocore.exceptions import ClientError, ParamValidationError
+        except ImportError as exc:  # pragma: no cover - depends on deployment image
+            raise ObjectStoreError(
+                "STORAGE_BACKEND=s3 requires the 'boto3' package to be installed"
+            ) from exc
+
+        self._client_error = ClientError
+        self._param_validation_error = ParamValidationError
+        self.bucket = settings.storage_s3_bucket
+        self.server_side_encryption = settings.storage_s3_server_side_encryption
+        self.kms_key_id = settings.storage_s3_kms_key_id
+
+        client_kwargs: dict = {
+            "region_name": settings.storage_s3_region,
+            "use_ssl": settings.storage_s3_use_ssl,
+            "config": Config(
+                signature_version="s3v4",
+                s3={"addressing_style": settings.storage_s3_addressing_style},
+                connect_timeout=settings.storage_s3_connect_timeout_seconds,
+                read_timeout=settings.storage_s3_read_timeout_seconds,
+                retries={
+                    "max_attempts": settings.storage_s3_max_attempts,
+                    "mode": "standard",
+                },
+            ),
+        }
+        if settings.storage_s3_endpoint_url:
+            client_kwargs["endpoint_url"] = settings.storage_s3_endpoint_url
+        if settings.storage_s3_access_key_id:
+            client_kwargs["aws_access_key_id"] = settings.storage_s3_access_key_id
+            client_kwargs["aws_secret_access_key"] = (
+                settings.storage_s3_secret_access_key
+            )
+        self.client = boto3.client("s3", **client_kwargs)
+
+    @staticmethod
+    def _error_code(exc: Exception) -> str:
+        response = getattr(exc, "response", None) or {}
+        return str((response.get("Error") or {}).get("Code") or "")
+
+    def _is_not_found(self, exc: Exception) -> bool:
+        return self._error_code(exc) in {"404", "NoSuchKey", "NotFound"}
+
+    def _is_precondition(self, exc: Exception) -> bool:
+        return self._error_code(exc) in {
+            "412",
+            "PreconditionFailed",
+            "ConditionalRequestConflict",
+        }
+
+    def healthcheck(self) -> None:
+        """Validate reachability, credentials, and bucket access.
+
+        Deliberately read-only: a readiness probe may run every few seconds and
+        must not write objects on every tick. Runtime write failures are still
+        surfaced as ``ObjectStoreError`` on the operation that needs them.
+        """
+        try:
+            self.client.head_bucket(Bucket=self.bucket)
+        except self._client_error as exc:
+            raise ObjectStoreError("S3 bucket is not reachable") from exc
+
+    def _put_kwargs(self, key: str, data: bytes) -> dict:
+        actual = hashlib.sha256(data).hexdigest()
+        kwargs: dict = {
+            "Bucket": self.bucket,
+            "Key": key,
+            "Body": data,
+            "ContentType": "application/octet-stream",
+            # Stored server-side so stat() can report integrity without
+            # downloading the object.
+            "Metadata": {"sha256": actual},
+        }
+        if self.server_side_encryption:
+            kwargs["ServerSideEncryption"] = self.server_side_encryption
+        if self.kms_key_id:
+            kwargs["SSEKMSKeyId"] = self.kms_key_id
+        return kwargs
+
+    def put(self, key: str, data: bytes, *, expected_hash: Optional[str] = None) -> None:
+        _validate_key(key)
+        if expected_hash is not None:
+            actual = hashlib.sha256(data).hexdigest()
+            if actual != expected_hash:
+                raise ObjectStoreError("Refusing to store bytes that fail the hash check")
+        # Fail fast on the common retry path. The conditional write below is
+        # still the race-safe guarantee on AWS S3 and MinIO; this check also
+        # covers compatible services that ignore If-None-Match.
+        if self.exists(key):
+            raise ConflictError("Storage object already exists", code="object_exists")
+        kwargs = self._put_kwargs(key, data)
+        try:
+            # Conditional create preserves the ObjectStore immutability contract
+            # without a read-then-write race. MinIO and AWS S3 both support it;
+            # if a compatible service rejects the parameter, fall back to a
+            # checked write.
+            self.client.put_object(IfNoneMatch="*", **kwargs)
+        except self._param_validation_error:
+            if self.exists(key):
+                raise ConflictError("Storage object already exists", code="object_exists")
+            try:
+                self.client.put_object(**kwargs)
+            except self._client_error as exc:  # pragma: no cover - backend-specific
+                raise ObjectStoreError(f"Failed to store object '{key}'") from exc
+        except self._client_error as exc:
+            if self._is_precondition(exc):
+                raise ConflictError("Storage object already exists", code="object_exists")
+            raise ObjectStoreError(f"Failed to store object '{key}'") from exc
+
+    def get(self, key: str) -> bytes:
+        _validate_key(key)
+        try:
+            response = self.client.get_object(Bucket=self.bucket, Key=key)
+            return response["Body"].read()
+        except self._client_error as exc:
+            if self._is_not_found(exc):
+                raise NotFoundError("Storage object not found", code="object_not_found")
+            raise ObjectStoreError(f"Failed to read object '{key}'") from exc
+
+    def exists(self, key: str) -> bool:
+        _validate_key(key)
+        try:
+            self.client.head_object(Bucket=self.bucket, Key=key)
+            return True
+        except self._client_error as exc:
+            if self._is_not_found(exc):
+                return False
+            raise ObjectStoreError(f"Failed to inspect object '{key}'") from exc
+
+    def delete(self, key: str) -> None:
+        _validate_key(key)
+        if not self.exists(key):
+            raise NotFoundError("Storage object not found", code="object_not_found")
+        try:
+            self.client.delete_object(Bucket=self.bucket, Key=key)
+        except self._client_error as exc:
+            raise ObjectStoreError(f"Failed to delete object '{key}'") from exc
+
+    def stat(self, key: str) -> ObjectStat:
+        _validate_key(key)
+        try:
+            response = self.client.head_object(Bucket=self.bucket, Key=key)
+        except self._client_error as exc:
+            if self._is_not_found(exc):
+                raise NotFoundError("Storage object not found", code="object_not_found")
+            raise ObjectStoreError(f"Failed to inspect object '{key}'") from exc
+        size = int(response.get("ContentLength") or 0)
+        metadata = response.get("Metadata") or {}
+        digest = str(metadata.get("sha256") or "")
+        if not digest:
+            # Older objects written before metadata was recorded: compute it
+            # once from the bytes rather than returning a misleading value.
+            digest = hashlib.sha256(self.get(key)).hexdigest()
+        return ObjectStat(size_bytes=size, content_hash=digest)
+
+
 _store: Optional[ObjectStore] = None
 
 
@@ -210,12 +389,15 @@ def get_object_store(settings: Optional[Settings] = None) -> ObjectStore:
         return _store
     resolved = settings or get_settings()
     backend = resolved.storage_backend.lower()
-    if backend != "local":
+    if backend == "local":
+        root = Path(resolved.storage_local_dir).expanduser()
+        root.mkdir(parents=True, exist_ok=True)
+        _store = LocalObjectStore(root)
+    elif backend == "s3":
+        _store = S3ObjectStore(resolved)
+    else:
         # Fail loudly rather than silently writing to an unexpected location.
         raise ObjectStoreError(f"Unsupported storage backend '{resolved.storage_backend}'")
-    root = Path(resolved.storage_local_dir).expanduser()
-    root.mkdir(parents=True, exist_ok=True)
-    _store = LocalObjectStore(root)
     return _store
 
 

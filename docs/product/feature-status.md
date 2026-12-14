@@ -99,6 +99,10 @@ gap matrix lives in [`phase-e-audit.md`](phase-e-audit.md).
 | `graph.build` handler | ✅ | `workers/handlers.py` |
 | `document.process` handler | ✅ | `workers/handlers.py`, `test_documents_processing.py` |
 | Worker runner (poll loop) | ✅ | `workers/runner.py` |
+| Multi-worker claim safety (`FOR UPDATE SKIP LOCKED`) | ✅ PostgreSQL | `test_postgres_integration.py`; two-replica live smoke |
+| Worker heartbeat + `--health-check` probe | ✅ | `workers/runner.py`, `test_worker_runner.py` |
+| Graceful shutdown on SIGTERM/SIGINT | ✅ | `workers/runner.py`, `test_worker_runner.py` |
+| Startup database connectivity check | ✅ | `workers/runner.py` |
 
 ## 5b. Document ingestion & preprocessing (Checkpoints B & C)
 
@@ -226,7 +230,7 @@ remain genuinely independent axes.
 | G-A | ~~Document deletion unimplemented.~~ **Resolved.** `DELETE /documents/{id}` schedules an idempotent, one-way purge (`enqueue_deletion` → `document.purge` handler → `DocumentPurgePipeline`): storage objects are removed before their rows, the `deleted` tombstone is written only while the worker still holds its lease, reads of a purged document return 404, and the list endpoint excludes tombstones. Covered by `test_documents_ocr_trigger_and_deletion.py` (19 tests). | P1 (resolved) | `api/v1/documents.py` (`delete_document`); `services/documents/purge.py`; `workers/handlers.py` (`handle_document_purge`) |
 | G-B | ~~OCR cannot be triggered through the application.~~ **Resolved.** `POST /documents/{id}/ocr` calls `ingestion.enqueue_ocr`: owner-scoped, eligibility-checked (409 before preprocessing), audited, run-suffixed so re-running after failure schedules fresh work, idempotent while a run is in flight. Covered by `test_documents_ocr_trigger_and_deletion.py`. | P1 (resolved) | `api/v1/documents.py` (`request_ocr`) |
 | G-C | `enqueue_processing` still uses a fixed document-scoped idempotency key (`ingestion.py:238`), so once its job succeeds a re-enqueue returns the finished job and schedules nothing. `enqueue_ocr`, `enqueue_deletion` and `enqueue_segmentation` are all run-suffixed and support explicit reprocessing. Latent for preprocessing (nothing re-enqueues it twice today). | P2 | `ingestion.py:238` vs `:358`, `:415`, `:485`; `jobs.enqueue` returns the existing job regardless of status |
-| G-D | `claim_next` uses `.with_for_update()`, which is a no-op on SQLite — concurrent SQLite workers could double-claim. Correct on PostgreSQL, which is unvalidated. | P2 | `services/jobs.py:93` |
+| G-D | ~~`claim_next` uses `.with_for_update()`, a no-op on SQLite, so concurrent SQLite workers could double-claim.~~ **Resolved for production:** PostgreSQL was validated in Batch D and the queue uses `FOR UPDATE SKIP LOCKED` there; a regression test and a two-replica smoke run prove distinct claiming. SQLite remains single-worker by design (the clause is a no-op), which is acceptable because SQLite is dev/test only. | P2 (resolved for PostgreSQL) | `services/jobs.py`; `test_postgres_integration.py` |
 
 ### Cross-tenant defects fixed in this checkpoint
 
@@ -487,13 +491,44 @@ check and the production `npm audit` gate are clean.
 | Health endpoint | ✅ | health API |
 | Structured JSON logging + correlation IDs | ✅ | `logging.py` |
 | Audit events with redaction | ✅ | `services/audit.py` |
-| Alembic migrations (5 chained revisions, single head, 33 tables) | ✅ | verified vs SQLite via `scripts/verify_migration.py`; upgrade → downgrade → re-upgrade all clean |
+| Alembic migrations (6 chained revisions, single head `f3a9c1d7e2b4`, 34 tables) | ✅ | verified vs SQLite and PostgreSQL via `scripts/verify_migration.py`; upgrade → downgrade → re-upgrade all clean on SQLite; fresh upgrade from empty on PostgreSQL |
 | CI: lint (flake8), import order (isort), types (mypy), migration verify, tests, SAST (bandit medium+ gate), `pip-audit` (informational) | ✅ | `.github/workflows/ci.yml`, job `checks` |
 | CI: full-history secret scan (gitleaks) | ✅ | `.github/workflows/ci.yml`, job `security`; one audited test-only false positive in `.gitleaksignore` |
-| CI: frontend typecheck, unit/component tests (Vitest), production build, `npm audit` prod gate + full audit (informational) | ✅ | `.github/workflows/ci.yml`, job `frontend`; 33 tests in 9 files |
-| PostgreSQL support | ⚠️ untested here | ORM is dialect-agnostic; only SQLite exercised in this environment |
+| CI: frontend typecheck, unit/component tests (Vitest), production build, `npm audit` prod gate + full audit (informational) | ✅ | `.github/workflows/ci.yml`, job `frontend`; 58 tests in 14 files |
+| CI: PostgreSQL 16 migrations + `verify_migration.py` + full suite | ✅ | `.github/workflows/ci.yml`, job `postgres` |
+| CI: Docker builds, Compose validation, non-root/dev-tool checks, deployment smoke | ✅ | `.github/workflows/ci.yml`, job `containers` |
+| PostgreSQL 16 support | ✅ locally validated | Full suite **387 passed / 1 skipped**; PostgreSQL regression tests; CI `postgres` job |
+| Production backend/frontend images | ✅ built + smoke-tested | `docker/backend.Dockerfile`, `docker/frontend.Dockerfile`; non-root; no dev deps in runtime |
+| Production-like Compose stack | ✅ locally verified | `compose.yaml`: PostgreSQL, one-shot migration, API, worker, SPA, private storage |
+| Readiness (`/readyz`) and liveness (`/healthz`) | ✅ | `services/health.py`, `test_health.py`; live `200 {"status":"ready"}` |
+| S3-compatible private storage adapter | ✅ against test double | `test_storage_s3.py` (18 passed vs `adobe/s3mock`); real AWS/KMS unverified |
+| Deployment smoke test | ✅ locally verified | `scripts/smoke_deployment.py`; restart-in-flight and 2-worker runs passed |
+| Actually deployed to a cloud/production environment | ❌ not performed | No cloud deployment, TLS edge, backup automation, or monitoring provisioned |
 
----
+## 10. Phase E Batch D — PostgreSQL & production foundation
+
+**Scope:** make PostgreSQL a validated target, add reproducible production
+containers and an orchestrated deployment, implement private S3-compatible
+storage, harden configuration/secrets, and add health/readiness plus a
+deployment smoke test.
+
+| Area | Claim | Evidence |
+| --- | --- | --- |
+| PostgreSQL 16 | Validated locally and in CI | Fresh migration from empty; `verify_migration.py` (35 tables incl. `alembic_version`, all columns); full suite **387 passed / 1 skipped** |
+| PostgreSQL regression coverage | Implemented | `test_postgres_integration.py` (8 tests): JSON, timezone-aware timestamps, FK cascade, unique idempotency, `SKIP LOCKED` claiming, lease reclaim, rollback |
+| SQLite regression | Preserved | **378 passed, 10 skipped** |
+| Connection handling | Implemented | Pool, pre-ping, connect/pool/recycle timeouts in `db.py` |
+| Production fail-closed config | Implemented | Missing/SQLite DB URL, weak secret, debug, wildcard CORS, missing hosts, fake OCR, bad S3 config all abort startup |
+| Backend image | Built locally | Multi-stage, pinned deps, non-root UID 10001, runtime-only deps, healthcheck, graceful shutdown |
+| Frontend image | Built locally | Production Vite build, unprivileged nginx, SPA fallback, same-origin `/api` proxy, security headers + CSP |
+| Compose stack | Validated + smoke-tested | PostgreSQL, one-shot migrate, API, worker, frontend, volumes, healthchecks, restart policies, internal networks |
+| Migration procedure | Implemented | One-shot `migrate` service; replicas never migrate |
+| Worker independence | Verified | Startup DB check, claim/lease/retry, SIGTERM drain, heartbeat probe, multi-worker safety, restart recovery |
+| Object storage | Implemented | `S3ObjectStore` private/immutable writes, key validation, SSE config, timeouts/retries; 18 tests vs S3Mock |
+| Health/readiness | Implemented + verified | `/healthz` liveness; bounded `/readyz` DB+storage; worker heartbeat; live 200 response |
+| Deployment smoke | Passed locally | 30-check flow incl. auth, upload, preprocessing, OCR, regions, segmentation, graph, assessment, review, delete |
+| CI | Configured (run pending) | New `postgres` and `containers` jobs; existing gates preserved |
+| Cloud deployment | **Not performed** | No public environment, TLS, backups, or monitoring provisioned |
 
 ## Not implemented (by design, fail-loud)
 
@@ -554,5 +589,7 @@ check and the production `npm audit` gate are clean.
   import controls. It is **not** reviewed as a multi-tenant isolation boundary.
 - **Calibrated mastery.** BKT parameters are fixed defaults, explicitly marked
   `provisional-v1`. They are not calibrated to any population.
-- **Email delivery / S3 storage.** Local storage backend only; no transactional
-  email is wired up.
+- **Email delivery / managed cloud deployment.** Storage supports a private local
+  backend and an S3-compatible backend (validated against a local S3-compatible
+  test double, not real AWS/KMS/IAM). No transactional email is wired up, and no
+  cloud environment has been deployed from this repository.
