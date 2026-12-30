@@ -56,7 +56,9 @@ questions/rubrics ──▶ checks.py ──▶ grading.py ──▶ mastery.py 
 ```
 
 - **Checks** are deterministic and side-effect free except the code check,
-  which runs in `sandbox.py`.
+  which runs in `sandbox.py` only when `CODE_EXECUTION_ENABLED` is set and is
+  otherwise sent to human review. Regex checks run in a killable child process
+  (`safe_regex.py`) so an expensive pattern cannot stall the API.
 - **Mastery** is Bayesian Knowledge Tracing with fixed, **uncalibrated**
   parameters (marked `provisional-v1`). With too little evidence it reports
   `insufficient_evidence` instead of a confident probability.
@@ -347,8 +349,8 @@ SQLite (naive) and PostgreSQL (aware) behave identically. SQLite enables
 foreign-key enforcement and WAL for local dev/tests; PostgreSQL uses normal
 pooling with pre-ping and explicit connect/pool/recycle timeouts.
 
-**PostgreSQL 16 is a validated target.** The full migration chain (6 revisions,
-head `f3a9c1d7e2b4`) and the full backend suite run against real PostgreSQL both
+**PostgreSQL 16 is a validated target.** The full migration chain (7 revisions,
+head `a8c4e1f70b36`) and the full backend suite run against real PostgreSQL both
 locally and in CI; dedicated regression tests cover JSON, timezone-aware
 timestamps, FK cascade, unique idempotency, rollback, and `FOR UPDATE SKIP
 LOCKED` multi-worker claiming. This does not imply database-level multi-tenancy

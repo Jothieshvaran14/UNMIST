@@ -101,6 +101,12 @@ class Smoke:
         )
         assert health.get("status") == "ok"
 
+        # nginx drops inherited headers from any location that sets its own.
+        page = self.client.get("/")
+        self.check("frontend page", page, 200)
+        for header in ("Content-Security-Policy", "X-Frame-Options"):
+            assert header in page.headers, f"the frontend page has no {header}"
+
         if ready_url:
             ready = self.client.get(ready_url, timeout=10)
             self.check("readiness", ready, 200)

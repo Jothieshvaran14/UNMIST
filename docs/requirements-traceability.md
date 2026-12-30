@@ -20,7 +20,7 @@ rather than claimed.
 | R-A1 | Users can register with email + password | `api/v1/auth.py`, `services/auth.py` | `test_auth.py` | Working |
 | R-A2 | Passwords stored with a memory-hard KDF | `security/passwords.py` (Argon2id) | `test_auth.py` | Working |
 | R-A3 | Short-lived access token + rotating refresh token | `security/tokens.py`, `services/auth.py` | `test_auth.py` | Working |
-| R-A4 | Refresh token reuse revokes the family | `services/auth.py` | `test_auth.py` | Working |
+| R-A4 | Refresh token reuse revokes the family | `services/auth.py` | `test_security_regressions.py`, `test_postgres_integration.py` | Working |
 | R-A5 | Organizations with roles | `models/org.py`, `security/rbac.py` | orgs API tests | Working |
 | R-A6 | Every org-scoped route enforces authorization server-side | `security/dependencies.py` (`OrgRole`) | orgs API tests | Working |
 
@@ -161,7 +161,7 @@ production-readiness gap report. Two verified cross-tenant defects were fixed.
 | R-F3 | Deterministic graders: numeric, exact, contains, regex, code, prose | `services/learning/checks.py` | `test_grading.py` | Working |
 | R-F4 | Grading produces per-criterion results and a total | `services/learning/grading.py` | `test_grading.py` | Working |
 | R-F5 | Prose criteria requiring human review are flagged, not auto-passed | `services/learning/checks.py` | `test_grading.py` | Working |
-| R-F6 | Code answers execute in an isolated sandbox | `services/learning/sandbox.py` | `test_grading.py` | Provisional (baseline isolation) |
+| R-F6 | Code answers execute in an isolated sandbox | `services/learning/sandbox.py` | `test_grading.py` | Off by default; refused in production (no isolation boundary) |
 
 ## G. Mastery & diagnosis
 
@@ -229,7 +229,7 @@ production-readiness gap report. Two verified cross-tenant defects were fixed.
 | Question/answer segmentation | Implemented (structure-only, Checkpoint E) | Deterministic rules over OCR regions; categorical uncertainty; never alters OCR evidence; **no** accuracy claim — behavior verified on synthetic fixtures only, and no labeled benchmark exists. Does not decide whether an answer is correct (assessment, out of scope). |
 | TrOCR model weights in this environment | Blocked | The ~1.27 GB `model.safetensors` download is egress-blocked, so real TrOCR inference and real-region segmentation remain unverified. Run `scripts/download_trocr_model.py` on a host with HuggingFace CDN access, then the opt-in smoke test. |
 | OCR in the base install | Opt-in extra | Without `ocr` extra, `OCR_PROVIDER=trocr` fails with a permanent `ocr_unavailable` error |
-| Frontend | Implemented (React SPA) | `frontend/`: all primary screens type-check and build. 58 Vitest + Testing Library component tests cover protected routes, catalogue/empty/error states, answer-key redaction, attempt submission and persisted results, document stage attribution, deletion honesty, segment review, question/rubric authoring and validation, the human review queue/detail/decision flow, the Phase E shell, the knowledge-graph workspace (selection, details, filters, empty/failure), and the overview dashboard (metrics, provisional mastery, activity, next actions, empty/failure); they mock the API client and do not replace backend or browser end-to-end tests. |
+| Frontend | Implemented (React SPA) | `frontend/`: all primary screens type-check and build. 59 Vitest + Testing Library component tests cover protected routes, catalogue/empty/error states, answer-key redaction, attempt submission and persisted results, document stage attribution, deletion honesty, segment review, question/rubric authoring and validation, the human review queue/detail/decision flow, the Phase E shell, the knowledge-graph workspace (selection, details, filters, empty/failure), and the overview dashboard (metrics, provisional mastery, activity, next actions, empty/failure); they mock the API client and do not replace backend or browser end-to-end tests. |
 | CI security scanning (SAST / secret / dependency scanning) | Implemented | Bandit SAST gates at medium+ (all-severity run informational), gitleaks scans full git history, production `npm audit` gates, `pip-audit` and full `npm audit` are informational; fuzzing and license-policy gates are not configured |
 | Hardened multi-tenant sandbox | Not implemented | Baseline subprocess isolation only |
 | Calibrated mastery model | Not implemented | Fixed defaults, marked `provisional-v1` |

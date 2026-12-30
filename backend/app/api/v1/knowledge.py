@@ -34,6 +34,7 @@ from ...services import jobs as job_service
 from ...services.audit import record_audit
 from ...services.knowledge import graph_service, ingestion
 from ...services.knowledge.retrieval import RetrievalClient
+from ...services.learning import progress as progress_service
 
 router = APIRouter(prefix="/topics", tags=["knowledge"])
 
@@ -46,6 +47,16 @@ def _authorize_topic(session: Session, topic: Topic, user: User) -> None:
     exactly the same policy rather than a second copy of it.
     """
     graph_service.authorize_topic_access(session, topic=topic, user=user)
+
+
+def _authorize_topic_write(session: Session, topic: Topic, user: User) -> None:
+    """Guard a route that changes a topic's sources or published graph.
+
+    Reading an organization topic is open to every member; changing what the
+    whole organization sees takes the same authoring role as creating it.
+    """
+    _authorize_topic(session, topic, user)
+    progress_service.authorize_topic_author(session, topic=topic, user=user)
 
 
 @router.post("", response_model=TopicResponse, status_code=status.HTTP_201_CREATED)
@@ -237,7 +248,7 @@ def ingest_source(
     session: Session = Depends(get_db),
 ):
     topic = graph_service.get_topic(session, topic_id)
-    _authorize_topic(session, topic, actor)
+    _authorize_topic_write(session, topic, actor)
     client = RetrievalClient()
     result = ingestion.ingest_url(
         session,
@@ -278,7 +289,7 @@ def start_graph_build(
     session: Session = Depends(get_db),
 ):
     topic = graph_service.get_topic(session, topic_id)
-    _authorize_topic(session, topic, actor)
+    _authorize_topic_write(session, topic, actor)
     from ...models.knowledge import GraphBuild
 
     build = GraphBuild(topic_id=topic.id, status="queued", trigger="manual", created_by=actor.id)
@@ -352,7 +363,7 @@ def rollback_graph(
     session: Session = Depends(get_db),
 ):
     topic = graph_service.get_topic(session, topic_id)
-    _authorize_topic(session, topic, actor)
+    _authorize_topic_write(session, topic, actor)
     restored = graph_service.rollback_to_version(
         session, topic=topic, target_version=payload.target_version, created_by=actor.id
     )

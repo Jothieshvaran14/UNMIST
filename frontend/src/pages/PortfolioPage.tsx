@@ -56,7 +56,6 @@ export function PortfolioPage() {
   const [itemType, setItemType] = useState<PortfolioItemCreate["item_type"]>("concept");
   const [itemTitle, setItemTitle] = useState("");
   const [itemEvidence, setItemEvidence] = useState("");
-  const [itemSelfReported, setItemSelfReported] = useState(false);
   const [itemVisibility, setItemVisibility] = useState<"private" | "public">("private");
   const [adding, setAdding] = useState(false);
 
@@ -121,12 +120,10 @@ export function PortfolioPage() {
         item_type: itemType,
         title: itemTitle.trim(),
         ...(itemEvidence.trim() ? { evidence_summary: itemEvidence.trim() } : {}),
-        is_self_reported: itemSelfReported,
         visibility: itemVisibility,
       });
       setItemTitle("");
       setItemEvidence("");
-      setItemSelfReported(false);
       setItemVisibility("private");
       items.reload();
       toast.success("Entry added");
@@ -364,24 +361,18 @@ export function PortfolioPage() {
                 onChange={(event) => setItemEvidence(event.target.value)}
               />
             </Field>
-            <div className="row gap-4" style={{ alignItems: "center", flexWrap: "wrap" }}>
-              <label className="row gap-2" style={{ alignItems: "center", cursor: "pointer" }}>
-                <input
-                  type="checkbox"
-                  checked={itemSelfReported}
-                  onChange={(event) => setItemSelfReported(event.target.checked)}
-                />
-                <span className="text-sm">Self-reported</span>
-              </label>
-              <label className="row gap-2" style={{ alignItems: "center", cursor: "pointer" }}>
-                <input
-                  type="checkbox"
-                  checked={itemVisibility === "public"}
-                  onChange={(event) => setItemVisibility(event.target.checked ? "public" : "private")}
-                />
-                <span className="text-sm">Mark visible when published</span>
-              </label>
-            </div>
+            <label className="row gap-2" style={{ alignItems: "center", cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={itemVisibility === "public"}
+                onChange={(event) => setItemVisibility(event.target.checked ? "public" : "private")}
+              />
+              <span className="text-sm">Mark visible when published</span>
+            </label>
+            <p className="text-xs text-muted">
+              Entries you add are labelled self-reported. They stay out of the public view while
+              “Show only assessed entries when published” is on.
+            </p>
             <Button type="submit" variant="primary" icon={<Plus />} disabled={adding || !itemTitle.trim()}>
               {adding ? "Adding…" : "Add entry"}
             </Button>

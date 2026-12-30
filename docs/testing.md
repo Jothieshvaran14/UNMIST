@@ -70,13 +70,13 @@ Last verified full runs on Python 3.10:
 
 | Target | Result |
 | --- | --- |
-| SQLite (default) | **378 passed, 10 skipped** |
-| PostgreSQL 16 | **387 passed, 1 skipped** (opt-in real-model OCR smoke) |
+| SQLite (default) | **420 passed, 12 skipped** |
+| PostgreSQL 16 (no S3 service) | **430 passed, 2 skipped** (opt-in real-model OCR smoke, S3-service test) |
 | S3 adapter against an S3-compatible service | **18 passed** |
 
-The 10 SQLite skips are the 8 PostgreSQL-specific regression tests plus the two
+The 12 SQLite skips are the 10 PostgreSQL-specific regression tests plus the two
 S3-service tests; they run in the PostgreSQL/CI jobs. The frontend suite is
-**58 tests in 14 files** (Vitest + Testing Library, jsdom) and passes in about
+**59 tests in 15 files** (Vitest + Testing Library, jsdom) and passes in about
 29 seconds locally. It is component-level only; see
 [What is not covered](#what-is-not-covered-honest-gaps).
 
@@ -99,7 +99,10 @@ Test categories, reported separately:
 | `test_extraction.py` | Deterministic extraction, claim citation, LLM boundary fails loud |
 | `test_validation.py` | Graph validation: cycles, duplicates, evidence, orphans |
 | `test_graph_service.py` | Graph build, immutable versions, rollback |
-| `test_grading.py` | Deterministic checks (numeric/exact/contains/regex/code/prose), rubric scoring, sandbox |
+| `test_grading.py` | Deterministic checks (numeric/exact/contains/regex/code/prose), the regex time limit, rubric scoring, sandbox opt-in |
+| `test_security_regressions.py` | API-level security regressions: code execution off by default, org role ranks, refresh-token reuse, graph write roles, diagnosis access, `org_id` checks, portfolio labelling |
+| `test_nginx_config.py` | No nginx `location` drops the server-level security headers |
+| `test_portfolio_migration.py` | Existing portfolio items are relabelled as self-reported |
 | `test_mastery.py` | BKT mastery updates and state thresholds |
 | `test_diagnosis.py` | Prerequisite-gap hypotheses, question selection, `insufficient_evidence` |
 | `test_retention.py` | Spaced schedule, review recording, due queries |
@@ -272,7 +275,7 @@ backend suite run against a real PostgreSQL 16 server, locally and in CI. The
 specific concerns previously listed are resolved and covered:
 
 - The `CURRENT_TIMESTAMP` server default renders valid PostgreSQL DDL; the full
-  chain applies from an empty database to head `f3a9c1d7e2b4`.
+  chain applies from an empty database to head `a8c4e1f70b36`.
 - `jobs.claim_next` uses `FOR UPDATE SKIP LOCKED` on PostgreSQL, and a regression
   test proves two workers claim distinct rows and that an expired lease is
   reclaimed.
@@ -309,7 +312,7 @@ the single migration head. CI runs the same checks in the `postgres` job.
   an all-severity bandit run informationally, and reports `pip-audit`
   informationally — see [Continuous integration](#continuous-integration).
   Gitleaks scans the full git history. There is no fuzzing in CI.
-- **Frontend tests are component-level only.** 58 Vitest + Testing Library
+- **Frontend tests are component-level only.** 59 Vitest + Testing Library
   tests in 14 files cover protected-route redirect, question catalogue
   list/empty/error +
   retry, learner answer-key redaction, attempt creation → submission →
@@ -327,8 +330,8 @@ the single migration head. CI runs the same checks in the `postgres` job.
   [`product/feature-status.md`](product/feature-status.md). The shell was also
   checked once against a live authenticated session through the accessibility
   tree and computed styles; that check is not automated.
-- **Sandbox escape testing.** The sandbox is a baseline subprocess; its
-  resistance to a determined escape has not been adversarially tested. See
+- **Sandbox escape testing.** The sandbox is known to be escapable, which is why
+  it is off by default and refused in production. See
   [`security.md`](security.md).
 - **Deletion is covered over HTTP and through the real queue.**
   `test_documents_ocr_trigger_and_deletion.py` (19 tests) exercises

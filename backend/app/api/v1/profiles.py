@@ -87,7 +87,7 @@ def add_portfolio_item(
         title=payload.title,
         concept_id=payload.concept_id,
         evidence_summary=payload.evidence_summary,
-        is_self_reported=payload.is_self_reported,
+        is_self_reported=True,
         visibility=payload.visibility,
         score=payload.score,
         max_score=payload.max_score,

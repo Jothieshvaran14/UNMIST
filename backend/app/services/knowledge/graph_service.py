@@ -85,14 +85,18 @@ def get_topic(session: Session, topic_id: str) -> Topic:
 
 
 def authorize_topic_access(session: Session, *, topic: Topic, user) -> None:
-    """Enforce who may read or write a topic.
+    """Enforce who may read a topic.
 
     This is the single canonical rule for topic visibility, shared by the
     knowledge routes and the learning (question/assessment) routes so the two
     can never drift apart:
 
       * a personal topic (``org_id IS NULL``) is private to its creator;
-      * an organization topic is readable/writable by its members only.
+      * an organization topic is readable by its members only.
+
+    Changing a topic (ingesting sources, building or rolling back its graph,
+    authoring questions) additionally requires
+    :func:`app.services.learning.progress.authorize_topic_author`.
 
     Questions inherit their visibility from their topic, so every question or
     rubric lookup must resolve through here. Without that hop a bare

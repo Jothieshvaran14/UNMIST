@@ -9,6 +9,8 @@ from sqlalchemy.orm import Session
 
 from ..errors import AuthorizationError, ConflictError, NotFoundError, ValidationError
 from ..models import Org, OrgMembership, Role, User
+from ..security.dependencies import get_membership
+from ..security.rbac import role_at_least
 from .audit import record_audit
 
 _SLUG_RE = re.compile(r"[^a-z0-9-]+")
@@ -67,6 +69,19 @@ def list_members(session: Session, org_id: str) -> list[tuple[OrgMembership, Use
     )
 
 
+def _require_rank(session: Session, *, org: Org, actor: User, roles: set[str]) -> None:
+    """Refuse to grant, change or remove a role above the actor's own.
+
+    The routes only require ``admin``. Without this, an admin could make someone
+    an owner and have them demote and remove the real one.
+    """
+    membership = get_membership(session, actor.id, org.id)
+    if membership is None:
+        raise AuthorizationError("You are not a member of this organization")
+    if not all(role_at_least(membership.role, role) for role in roles):
+        raise AuthorizationError("You cannot manage a role higher than your own")
+
+
 def add_member(
     session: Session,
     *,
@@ -75,6 +90,7 @@ def add_member(
     email: str,
     role: str,
 ) -> OrgMembership:
+    _require_rank(session, org=org, actor=actor, roles={role})
     normalized = email.strip().lower()
     if not normalized:
         raise ValidationError("A valid member email is required")
@@ -125,6 +141,7 @@ def update_member_role(
         raise NotFoundError("Membership not found")
     if membership.user_id == actor.id and role != membership.role:
         raise AuthorizationError("You cannot change your own role")
+    _require_rank(session, org=org, actor=actor, roles={membership.role, role})
     membership.role = role
     session.flush()
     record_audit(
@@ -151,6 +168,7 @@ def remove_member(
         raise NotFoundError("Membership not found")
     if membership.user_id == actor.id:
         raise AuthorizationError("You cannot remove yourself; transfer ownership first")
+    _require_rank(session, org=org, actor=actor, roles={membership.role})
     session.delete(membership)
     session.flush()
     record_audit(

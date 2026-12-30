@@ -39,7 +39,7 @@ several items there are load-bearing, not decoration.
 
 | Area | State | Notes |
 | --- | --- | --- |
-| Auth (register/login/refresh/logout) | ✅ working | Argon2id passwords, HS256 access tokens, opaque rotating refresh tokens with reuse detection |
+| Auth (register/login/refresh/logout) | ✅ working | Argon2id passwords, HS256 access tokens, opaque rotating refresh tokens; replaying a rotated token ends that session |
 | Organizations & RBAC | ✅ working | Owner/admin/member roles, server-side authorization on every org route |
 | Source & license enforcement | ✅ working | Ingestion blocked unless the source license permits it |
 | SSRF-safe retrieval | ✅ working | Host allowlist, private-IP blocking, robots.txt, size/redirect/time limits |
@@ -56,14 +56,14 @@ several items there are load-bearing, not decoration.
 | Spaced retention | ✅ working | SM-2-style scheduling, due-review queries |
 | Portfolios & public profiles | ✅ working | Curated items, public read-only endpoint |
 | Audit log | ✅ working | Append-only events with secret redaction |
-| Migrations | ✅ working | 6 chained revisions, single head `f3a9c1d7e2b4`, verified against SQLite and PostgreSQL |
-| Web frontend | ✅ working | React SPA with a dark evergreen design system; 58 Vitest component tests; see below |
+| Migrations | ✅ working | 7 chained revisions, single head `a8c4e1f70b36`, verified against SQLite and PostgreSQL |
+| Web frontend | ✅ working | React SPA with a dark evergreen design system; 59 Vitest component tests; see below |
 | Production containers | ✅ built + smoke-tested locally | Non-root API/worker and nginx SPA images; Compose stack with PostgreSQL, migrations, worker, private storage |
 | Deployment smoke test | ✅ locally verified | Disposable end-to-end flow; restart-in-flight and two-worker runs passed |
 | Overview dashboard | ✅ working | `GET /overview`; real owner/learner-scoped counts, provisional mastery distribution, persisted recent activity |
 | OCR / handwriting | ⚠️ provisional | Provider-neutral pipeline implemented; TrOCR is opt-in and **unverified here** |
 | Mastery estimation (BKT) | ⚠️ provisional | Bayesian Knowledge Tracing, **uncalibrated** (`provisional-v1`) |
-| Code sandbox | ⚠️ baseline | Subprocess isolation; **not** a hardened multi-tenant sandbox |
+| Code sandbox | ⚠️ off by default | Development only; **not** an isolation boundary, so production refuses to enable it. `code` criteria go to human review instead |
 | PostgreSQL | ✅ validated locally + CI | PostgreSQL 16: full suite 387 passed / 1 skipped; PostgreSQL-specific regression tests; CI `postgres` job |
 | LLM integration | ❌ not configured | `LLM_PROVIDER=none` default; boundary fails loud by design |
 | Document deletion | ✅ working | `DELETE /documents/{id}` → purge job → tombstone + audit; UI confirm modal reports success only on 404 |
@@ -161,7 +161,7 @@ code → test mapping: [`docs/requirements-traceability.md`](docs/requirements-t
 │   │   └── workers/         # queue runner + job handlers
 │   └── tests/               # 29 test modules
 ├── frontend/                # React + Vite SPA (own README, .gitignore)
-├── migrations/              # Alembic revisions (6, head f3a9c1d7e2b4)
+├── migrations/              # Alembic revisions (7, head a8c4e1f70b36)
 ├── docker/                  # production API/frontend images, entrypoints, nginx
 ├── scripts/                 # smoke/verify/migration download and evaluation helpers
 ├── docs/                    # architecture, deployment, database, storage, security, testing
@@ -431,7 +431,8 @@ than run insecurely. Highlights:
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `ENVIRONMENT` | `development` | One of `development`, `test`, `staging`, `production` |
-| `SECRET_KEY` | dev fallback | In production, a placeholder or a value under 32 chars causes startup to fail |
+| `SECRET_KEY` | dev fallback | In production, a placeholder (including the values in the `.env*.example` templates) or a value under 32 chars causes startup to fail |
+| `CODE_EXECUTION_ENABLED` | `false` | Runs submissions for `code` checks on the API host. Development only; refused in production |
 | `DATABASE_URL` | `sqlite:///./data/unmist.db` | Required in production; SQLite is rejected there. PostgreSQL 16 is the supported production target |
 | `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | `5` / `10` | PostgreSQL pool per process |
 | `DB_CONNECT_TIMEOUT_SECONDS` | `5` | Fail fast instead of hanging on a dead database |
@@ -532,15 +533,15 @@ Last verified runs on Python 3.10:
 
 | Target | Result |
 | --- | --- |
-| SQLite (default suite) | **378 passed, 10 skipped** (~201s) |
-| PostgreSQL 16 (full suite) | **387 passed, 1 skipped** (~496s) |
+| SQLite (default suite) | **420 passed, 12 skipped** |
+| PostgreSQL 16 (full suite, no S3 service) | **430 passed, 2 skipped** |
 | S3 adapter vs S3-compatible service | **18 passed** (opt-in) |
 
-The single PostgreSQL-run skip is `test_documents_ocr_smoke.py`, an opt-in
-real-model test gated behind `UNMIST_OCR_SMOKE=1` and
-`OCR_REAL_MODEL_SMOKE_ENABLED=1`; ordinary CI never loads a model. The 10 SQLite
-skips are the PostgreSQL-specific and S3-service tests, which require the
-corresponding service.
+The PostgreSQL-run skips are `test_documents_ocr_smoke.py`, an opt-in real-model
+test gated behind `UNMIST_OCR_SMOKE=1` and `OCR_REAL_MODEL_SMOKE_ENABLED=1`
+(ordinary CI never loads a model), and the S3-service test, which runs in CI. The
+12 SQLite skips are the PostgreSQL-specific and S3-service tests, which require
+the corresponding service.
 
 CI (`.github/workflows/ci.yml`) runs on pushes to `main` and on pull requests:
 
@@ -566,7 +567,7 @@ CI (`.github/workflows/ci.yml`) runs on pushes to `main` and on pull requests:
 
 **Known testing gaps:**
 
-- **Frontend tests are component-level only.** 58 Vitest + Testing Library
+- **Frontend tests are component-level only.** 59 Vitest + Testing Library
   tests cover route protection, catalogue empty/error/retry, answer-key
   redaction, attempt submission and persisted results, document stage
   attribution, deletion honesty, segment review, question/rubric authoring and
@@ -620,8 +621,9 @@ See [`docs/security.md`](docs/security.md) for the threat model and full detail.
   production-ready. There is no MFA, no password reset, no account lockout, and
   **no rate limiting** at the application layer — deploy behind a rate-limiting
   proxy.
-- The code sandbox is a **baseline** subprocess isolation, not a reviewed
-  multi-tenant boundary. Do not execute untrusted code on it.
+- **Submitted code is not executed by default.** The code sandbox is not an
+  isolation boundary, so it is opt-in for local development and refused in
+  production. `code` criteria go to human review.
 - DNS-rebinding defense is mitigated, not eliminated.
 - PostgreSQL 16 is validated for schema, authorization-adjacent queries, and
   multi-worker queue claiming (local and CI). That is not a substitute for
@@ -682,7 +684,7 @@ These are real and deliberately visible:
     deployed to a real environment; there is no automated backup, TLS edge, or
     autoscaling. Local object storage is not shared across hosts (use
     S3-compatible storage for multi-host).
-12. **Frontend tests are component-level only** — 58 Vitest tests cover the main
+12. **Frontend tests are component-level only** — 59 Vitest tests cover the main
     UI state paths with a mocked API client; there is no browser end-to-end
     suite in CI.
 13. **Live recognition in this environment was exercised with the sanctioned

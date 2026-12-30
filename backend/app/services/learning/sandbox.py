@@ -1,12 +1,16 @@
-"""Isolated execution of learner-submitted code.
+"""Opt-in execution of submitted code, for development only.
 
-This is a *baseline* isolation boundary, not a hardened sandbox. It runs code in
-a separate process with resource limits and no inherited environment. A
-production deployment must additionally run this inside a container or a
-gVisor/Firecracker-style sandbox with no network access and dropped
-capabilities. The API process itself never executes learner code.
+This is **not** an isolation boundary. Submissions run in a separate process,
+but as the same user as the API and with its network access, so they can read
+the API's environment (``SECRET_KEY``, ``DATABASE_URL``) through ``/proc``. The
+construct deny-list below is easily bypassed and stops accidents, not attacks.
 
-Security notes:
+Execution is therefore disabled unless ``CODE_EXECUTION_ENABLED=true``, which
+``config.py`` refuses in production. Enabling it safely needs a real boundary
+first: a container or gVisor/Firecracker-style sandbox with its own user, no
+network, and none of the API's secrets.
+
+Notes:
   * The child runs with ``-I`` (isolated) and a stripped environment.
   * CPU time, address space, file count, and process count are limited on
     POSIX via ``setrlimit``.
@@ -22,6 +26,8 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+
+from ...config import get_settings
 
 
 @dataclass(frozen=True)
@@ -86,9 +92,19 @@ def run_python(
 ) -> SandboxResult:
     """Execute ``code`` in a subprocess with resource limits.
 
-    A lightweight static rejection pass blocks obvious sandbox-escape attempts.
-    This is defense in depth, not a substitute for OS-level isolation.
+    Nothing runs unless the deployment has opted in. The check lives here, at
+    the only place that starts a process, so no caller can skip it.
     """
+    if not get_settings().code_execution_enabled:
+        return SandboxResult(
+            stdout="",
+            stderr="Code execution is disabled on this server.",
+            exit_code=-1,
+            timed_out=False,
+            rejected=True,
+            rejection_reason="code execution is disabled on this server",
+        )
+
     lowered = code.lower()
     for marker in _REJECTED_SUBSTRINGS:
         if marker in lowered:

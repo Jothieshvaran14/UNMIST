@@ -12,7 +12,7 @@ import math
 import re
 from dataclasses import dataclass, field
 
-from . import sandbox
+from . import safe_regex, sandbox
 
 
 @dataclass(frozen=True)
@@ -123,14 +123,15 @@ def _check_regex(response: str, check: dict) -> CheckResult:
     if not pattern:
         return CheckResult(False, "Regex check missing 'pattern'", requires_review=True)
     try:
-        match = re.search(pattern, response, re.MULTILINE)
-    except re.error:
-        return CheckResult(False, "Invalid regex pattern", requires_review=True, confidence=0.0)
-    if match:
+        span = safe_regex.search(pattern, response)
+    except safe_regex.PatternError as exc:
+        return CheckResult(False, str(exc), requires_review=True, confidence=0.0)
+    if span:
+        start, end = span
         return CheckResult(
             True,
-            f"Matched pattern: {match.group(0)!r}",
-            evidence={"start": match.start(), "end": match.end(), "text": match.group(0)},
+            f"Matched pattern: {response[start:end]!r}",
+            evidence={"start": start, "end": end, "text": response[start:end]},
         )
     return CheckResult(False, "Response did not match the required pattern", confidence=0.8)
 
@@ -142,7 +143,7 @@ def _check_code(response: str, check: dict) -> CheckResult:
     if result.rejected:
         return CheckResult(
             False,
-            f"Code rejected: {result.rejection_reason}",
+            f"Code was not run: {result.rejection_reason}",
             requires_review=True,
             confidence=0.0,
         )

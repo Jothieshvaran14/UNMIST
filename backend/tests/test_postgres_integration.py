@@ -8,6 +8,9 @@ storage, timezone-aware timestamps, and transaction rollback.
 
 from __future__ import annotations
 
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeoutError
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -15,7 +18,7 @@ from app.db import database_dialect
 from app.models.job import Job, JobStatus
 from app.models.org import Org, OrgMembership
 from app.models.user import User
-from app.services import jobs
+from app.services import auth, jobs
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
@@ -158,3 +161,60 @@ def test_transaction_rollback_leaves_no_partial_rows(db_session):
     db_session.rollback()
     after = db_session.execute(select(Org)).scalars().all()
     assert len(after) == len(before)
+
+
+def _signed_in_user(session) -> tuple[User, str]:
+    user = User(email="pg-refresh@example.com", password_hash="x")
+    session.add(user)
+    session.flush()
+    token = auth.issue_token_pair(session, user=user).refresh_token
+    session.commit()
+    return user, token
+
+
+def test_one_refresh_token_cannot_be_rotated_twice_concurrently(
+    db_session, session_factory
+):
+    _user, token = _signed_in_user(db_session)
+    barrier = threading.Barrier(4)
+
+    def rotate() -> bool:
+        with session_factory() as session:
+            barrier.wait()
+            try:
+                auth.rotate_refresh_token(session, raw_token=token)
+            except auth.RefreshTokenReuseError:
+                return False
+            session.commit()
+            return True
+
+    with ThreadPoolExecutor(4) as pool:
+        outcomes = [f.result() for f in [pool.submit(rotate) for _ in range(4)]]
+    assert outcomes.count(True) == 1
+
+
+def test_reuse_revokes_a_descendant_that_is_being_rotated(db_session, session_factory):
+    """The revocation must wait for an in-flight rotation, not miss its result."""
+    _user, first = _signed_in_user(db_session)
+    second = auth.rotate_refresh_token(db_session, raw_token=first).refresh_token
+    db_session.commit()
+
+    third = auth.rotate_refresh_token(db_session, raw_token=second).refresh_token
+
+    def replay_first() -> None:
+        with session_factory() as session:
+            with pytest.raises(auth.RefreshTokenReuseError):
+                auth.rotate_refresh_token(session, raw_token=first)
+            session.commit()
+
+    with ThreadPoolExecutor(1) as pool:
+        replay = pool.submit(replay_first)
+        # The replay has to block on the rotation that is still open here.
+        with pytest.raises(FutureTimeoutError):
+            replay.result(timeout=1)
+        db_session.commit()
+        replay.result(timeout=10)
+
+    with session_factory() as session:
+        with pytest.raises(auth.AuthenticationError):
+            auth.rotate_refresh_token(session, raw_token=third)

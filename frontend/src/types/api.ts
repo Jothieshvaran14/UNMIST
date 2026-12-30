@@ -757,7 +757,6 @@ export interface PortfolioItemCreate {
   title: string;
   concept_id?: string;
   evidence_summary?: string;
-  is_self_reported?: boolean;
   visibility?: "private" | "public";
   score?: number;
   max_score?: number;

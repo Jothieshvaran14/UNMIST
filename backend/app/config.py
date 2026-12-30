@@ -22,13 +22,19 @@ class ConfigurationError(RuntimeError):
     """Raised when the environment configuration is invalid."""
 
 
+# Signs tokens when SECRET_KEY is unset outside production. It is public, so
+# production refuses it like any other placeholder.
+_DEVELOPMENT_SECRET = "insecure-development-secret-do-not-use-in-production"
 _PLACEHOLDER_SECRETS = {
-    "change-me-generate-a-long-random-secret",
     "changeme",
     "secret",
     "dev-secret",
     "",
+    _DEVELOPMENT_SECRET,
 }
+# Every value shipped in an ``.env*.example`` template starts with this. Matching
+# the prefix keeps the check correct when a template's wording changes.
+_PLACEHOLDER_PREFIX = "change-me"
 
 _VALID_ENVIRONMENTS = {"development", "test", "staging", "production"}
 # Supported database schemes. Production must use PostgreSQL; SQLite remains
@@ -53,6 +59,11 @@ _DEFAULT_OCR_MODEL_ID = "microsoft/trocr-base-handwritten"
 _DEFAULT_OCR_MODEL_REVISION = "eaacaf452b06415df8f10bb6fad3a4c11e609406"
 # Inference devices. "auto" resolves to CUDA when actually available, else CPU.
 _VALID_OCR_DEVICES = {"auto", "cpu", "cuda"}
+
+
+def _is_placeholder_secret(value: str) -> bool:
+    normalized = value.strip().lower()
+    return normalized in _PLACEHOLDER_SECRETS or normalized.startswith(_PLACEHOLDER_PREFIX)
 
 
 def _env(name: str, default: Optional[str] = None) -> Optional[str]:
@@ -164,6 +175,10 @@ class Settings:
     # container health checks read it. It is not a public API endpoint.
     worker_health_file: Path
     worker_health_stale_seconds: int
+    # Whether ``code`` rubric checks may run submissions on this host. The
+    # sandbox shares the API's user and network, so this is a development aid
+    # and is refused in production (see ``services/learning/sandbox.py``).
+    code_execution_enabled: bool
     job_max_attempts: int
     job_poll_interval_seconds: float
     # How long a claimed (running) job may go without progress before it is
@@ -270,7 +285,7 @@ def load_settings() -> Settings:
 
     secret_key = _env("SECRET_KEY") or ""
     if environment == "production":
-        if secret_key in _PLACEHOLDER_SECRETS:
+        if _is_placeholder_secret(secret_key):
             raise ConfigurationError(
                 "SECRET_KEY must be set to a long random value in production."
             )
@@ -396,6 +411,13 @@ def load_settings() -> Settings:
     if job_timeout <= 0:
         raise ConfigurationError("PREPROCESS_JOB_TIMEOUT_SECONDS must be positive")
 
+    code_execution_enabled = _env_bool("CODE_EXECUTION_ENABLED", False)
+    if code_execution_enabled and environment == "production":
+        raise ConfigurationError(
+            "CODE_EXECUTION_ENABLED must be false in production: the code sandbox is "
+            "not an isolation boundary, and submissions could read this process's secrets."
+        )
+
     # --- OCR (Checkpoint D) -------------------------------------------------
     # The fake provider is a test double. Silently selecting it in production
     # would fabricate recognition results, so it is refused outright rather
@@ -443,7 +465,7 @@ def load_settings() -> Settings:
         db_pool_timeout_seconds=_env_int("DB_POOL_TIMEOUT_SECONDS", 30, 1, 300),
         db_pool_recycle_seconds=_env_int("DB_POOL_RECYCLE_SECONDS", 1800, 0, 86400),
         db_connect_timeout_seconds=_env_int("DB_CONNECT_TIMEOUT_SECONDS", 5, 1, 60),
-        secret_key=secret_key or "insecure-development-secret-do-not-use-in-production",
+        secret_key=secret_key or _DEVELOPMENT_SECRET,
         cors_allowed_origins=cors_allowed_origins,
         trusted_hosts=trusted_hosts,
         access_token_ttl_seconds=_env_int("ACCESS_TOKEN_TTL_SECONDS", 900, 60, 86400),
@@ -491,6 +513,7 @@ def load_settings() -> Settings:
         worker_health_stale_seconds=_env_int(
             "WORKER_HEALTH_STALE_SECONDS", 120, 10, 86400
         ),
+        code_execution_enabled=code_execution_enabled,
         job_max_attempts=_env_int("JOB_MAX_ATTEMPTS", 3, 1, 20),
         job_poll_interval_seconds=float(
             _env("JOB_POLL_INTERVAL_SECONDS") or "1.0"

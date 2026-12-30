@@ -28,6 +28,15 @@ from .audit import record_audit
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
+class RefreshTokenReuseError(AuthenticationError):
+    """A rotated refresh token was presented again.
+
+    By the time this is raised the session holds the family's revocation and an
+    audit event. The caller must commit them: letting the request roll back
+    would leave the stolen session working.
+    """
+
+
 @dataclass(frozen=True)
 class TokenPair:
     access_token: str
@@ -112,6 +121,28 @@ def issue_token_pair(
     role: Optional[str] = None,
     settings: Settings | None = None,
 ) -> TokenPair:
+    pair, _refresh = _issue(
+        session,
+        user=user,
+        user_agent=user_agent,
+        ip_address=ip_address,
+        org_id=org_id,
+        role=role,
+        settings=settings,
+    )
+    return pair
+
+
+def _issue(
+    session: Session,
+    *,
+    user: User,
+    user_agent: Optional[str],
+    ip_address: Optional[str],
+    org_id: Optional[str] = None,
+    role: Optional[str] = None,
+    settings: Settings | None = None,
+) -> tuple[TokenPair, RefreshToken]:
     settings = settings or get_settings()
     now = datetime.now(timezone.utc)
     raw_refresh = generate_refresh_token()
@@ -129,11 +160,33 @@ def issue_token_pair(
     access = create_access_token(
         user.id, org_id=org_id, role=role, settings=settings
     )
-    return TokenPair(
+    pair = TokenPair(
         access_token=access,
         refresh_token=raw_refresh,
         expires_in=settings.access_token_ttl_seconds,
     )
+    return pair, refresh
+
+
+def _revoke_descendants(session: Session, token: RefreshToken, now: datetime) -> int:
+    """Revoke every token issued, directly or not, by rotating ``token``.
+
+    Each row is locked before it is read, so a rotation in progress elsewhere
+    finishes first and its new token is followed too.
+    """
+    revoked = 0
+    successor_id = token.replaced_by
+    while successor_id is not None:
+        successor = session.get(RefreshToken, successor_id, with_for_update=True)
+        if successor is None:
+            # Lineage unknown: tokens rotated by earlier releases did not record
+            # their successor. Ending every session is the safe reading.
+            return revoked + revoke_all_user_tokens(session, user_id=token.user_id)
+        if successor.revoked_at is None:
+            successor.revoked_at = now
+            revoked += 1
+        successor_id = successor.replaced_by
+    return revoked
 
 
 def rotate_refresh_token(
@@ -146,44 +199,49 @@ def rotate_refresh_token(
 ) -> TokenPair:
     settings = settings or get_settings()
     token_hash = hash_token(raw_token)
+    # Locked so that two concurrent uses of one token cannot both rotate it.
     stored = session.execute(
-        select(RefreshToken).where(RefreshToken.token_hash == token_hash)
+        select(RefreshToken).where(RefreshToken.token_hash == token_hash).with_for_update()
     ).scalar_one_or_none()
 
     now = datetime.now(timezone.utc)
+    if stored is not None and stored.replaced_by is not None:
+        # Already rotated, so two parties hold this token and there is no way to
+        # tell which is legitimate. End the session for both. A token revoked by
+        # logout has no successor and is simply rejected below.
+        revoked = _revoke_descendants(session, stored, now)
+        record_audit(
+            session,
+            action="auth.refresh.reuse_detected",
+            actor_id=stored.user_id,
+            outcome="failure",
+            details={"token_id": stored.id, "revoked_tokens": revoked},
+        )
+        raise RefreshTokenReuseError("Invalid or expired refresh token")
     if stored is None or stored.revoked_at is not None or stored.expires_at < now:
-        # Reuse of a previously rotated token: revoke the whole family.
-        if stored is not None:
-            record_audit(
-                session,
-                action="auth.refresh.reuse_detected",
-                actor_id=stored.user_id,
-                outcome="failure",
-                details={"token_id": stored.id},
-            )
         raise AuthenticationError("Invalid or expired refresh token")
 
     user = session.get(User, stored.user_id)
     if user is None or not user.is_active:
         raise AuthenticationError("Invalid or expired refresh token")
 
-    stored.revoked_at = now
-    stored.replaced_by = "rotated"
-    session.flush()
-
-    record_audit(
-        session,
-        action="auth.refresh.rotate",
-        actor_id=user.id,
-        details={"old_token_id": stored.id},
-    )
-    return issue_token_pair(
+    pair, successor = _issue(
         session,
         user=user,
         user_agent=user_agent,
         ip_address=ip_address,
         settings=settings,
     )
+    stored.revoked_at = now
+    stored.replaced_by = successor.id
+    record_audit(
+        session,
+        action="auth.refresh.rotate",
+        actor_id=user.id,
+        details={"old_token_id": stored.id},
+    )
+    session.flush()
+    return pair
 
 
 def revoke_all_user_tokens(session: Session, *, user_id: str) -> int:

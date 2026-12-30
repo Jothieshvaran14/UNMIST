@@ -14,7 +14,7 @@ done.
 | Item | State | Evidence / next step |
 | --- | --- | --- |
 | PostgreSQL 16 as a supported target | Done + CI | Full suite and migrations run on `postgres:16-alpine`; CI `postgres` job |
-| Fresh install from empty database | Done | Alembic chain to head `f3a9c1d7e2b4` |
+| Fresh install from empty database | Done | Alembic chain to head `a8c4e1f70b36` |
 | Schema matches ORM metadata | Done + CI | `scripts/verify_migration.py` checks tables, columns, head |
 | Production rejects SQLite / missing URL | Done | Startup validation raises `ConfigurationError` |
 | Connection pooling, pre-ping, timeouts | Done | `backend/app/db.py`; pool settings exercised on PostgreSQL |
@@ -62,7 +62,8 @@ done.
 | Item | State | Evidence / next step |
 | --- | --- | --- |
 | Environment separation | Done | `development`/`test`/`staging`/`production` |
-| Strong production secret enforcement | Done | Placeholder/short secrets refused |
+| Strong production secret enforcement | Done | Placeholder/short secrets refused, including the template values |
+| No learner code on the API host | Done | `CODE_EXECUTION_ENABLED` is off by default and refused in production |
 | No production debug | Done | `DEBUG` refused; docs/OpenAPI disabled |
 | Explicit CORS allowlist | Done | Wildcard refused in production |
 | Trusted hosts allowlist | Done | Required in production |
