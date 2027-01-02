@@ -89,9 +89,8 @@ are code-split.
 These are backend limitations. The UI reports them rather than working around them with
 fabricated data:
 
-- **No OCR trigger endpoint.** `POST /v1/documents/{id}/ocr` does not exist, so OCR never
-  starts automatically after upload. A freshly uploaded document stops at `preprocessed`
-  and segmentation correctly refuses with a conflict.
+- **Recognition does not start by itself.** A freshly uploaded document stops at
+  `preprocessed` until someone starts recognition from its page.
 - **No question catalogue.** The API cannot list questions, so the UI offers no
   "start assessment" action.
 - **No schedule mutation.** Retention schedules cannot be edited or suspended via the API.

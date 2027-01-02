@@ -22,6 +22,7 @@ from __future__ import annotations
 import io
 import itertools
 
+import app.workers.handlers  # noqa: F401 - registers the real handlers
 import pytest
 from app.config import load_settings
 from app.models.documents import (
@@ -129,8 +130,6 @@ def _owner_session_user(db_session):
 
 def _upload_and_preprocess(session_factory, session, client, headers):
     """Upload through the API and run the real worker to ``preprocessed``."""
-    import app.workers.handlers  # noqa: F401
-
     resp = _upload(client, headers, _png_bytes(), "doc.png")
     assert resp.status_code == 201, resp.text
     doc_id = resp.json()["id"]
@@ -238,8 +237,6 @@ def _run_purge(session, doc, *, job=None):
     check passes. Passing ``job`` directly skips the claim, which is how the
     lost-lease path is exercised.
     """
-    import app.workers.handlers  # noqa: F401
-
     if job is None:
         job = _purge_job(session)
         assert job is not None, "no purge job was enqueued"
@@ -715,8 +712,6 @@ def test_delete_races_pending_preprocessing_ocr_and_segmentation_jobs(
     resurrecting the document, the API refuses new work while the purge runs,
     and the queue itself converges (no job left running or failed).
     """
-    import app.workers.handlers  # noqa: F401
-
     user = _owner_session_user(db_session)
 
     # (a) preprocessing queued, not yet claimed.
@@ -910,3 +905,119 @@ def test_deletion_can_be_requested_again_after_it_gave_up(
     job_service.run_once(session_factory)
     db_session.expire_all()
     assert doc.processing_state == S.deleted.value
+
+
+# --- retrying failed preparation --------------------------------------------
+
+
+def _fail_preparation(session_factory, monkeypatch):
+    """Let the worker run the queued preparation into a permanent failure."""
+    import app.services.documents.pipeline as pipeline_mod
+    from app.services.documents.preprocess import PreprocessError
+
+    def broken(*_args, **_kwargs):
+        raise PreprocessError("cannot read", category="preprocessing", permanent=True)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pipeline_mod, "preprocess_document", broken)
+        job_service.run_once(session_factory)
+
+
+@pytest.fixture()
+def failed_doc(
+    session_factory, db_session, client, auth_headers, storage_dir, monkeypatch
+):
+    doc_id = _upload(client, auth_headers, _png_bytes(), "doc.png").json()["id"]
+    _fail_preparation(session_factory, monkeypatch)
+    doc = db_session.get(SourceDocument, doc_id)
+    assert doc.processing_state == S.failed.value
+    return doc
+
+
+def _retry(client, headers, doc_id):
+    return client.post(f"/api/v1/documents/{doc_id}/process", headers=headers)
+
+
+def test_failed_preparation_can_be_run_again(
+    session_factory, db_session, client, auth_headers, failed_doc, monkeypatch
+):
+    from app.models.audit import AuditEvent
+
+    first = _retry(client, auth_headers, failed_doc.id)
+    assert first.status_code == 202, first.text
+    assert first.json()["processing_state"] == S.queued.value
+
+    # A retry that fails as well can be retried again.
+    _fail_preparation(session_factory, monkeypatch)
+    db_session.expire_all()
+    assert failed_doc.processing_state == S.failed.value
+    second = _retry(client, auth_headers, failed_doc.id)
+    assert second.json()["last_job_id"] != first.json()["last_job_id"]
+
+    job_service.run_once(session_factory)
+    db_session.expire_all()
+    assert failed_doc.processing_state == S.preprocessed.value
+    assert failed_doc.error_category is None
+    events = db_session.query(AuditEvent).filter(
+        AuditEvent.action == "document.process_requested"
+    )
+    assert events.count() == 2
+
+
+def test_repeated_retries_schedule_one_run(client, auth_headers, failed_doc):
+    first = _retry(client, auth_headers, failed_doc.id)
+    second = _retry(client, auth_headers, failed_doc.id)
+    assert (first.status_code, second.status_code) == (202, 202)
+    assert first.json()["last_job_id"] == second.json()["last_job_id"]
+
+
+def test_retry_reuses_an_automatic_retry_that_is_still_to_come(
+    db_session, client, auth_headers, storage_dir
+):
+    doc_id = _upload(client, auth_headers, _png_bytes(), "doc.png").json()["id"]
+    doc = db_session.get(SourceDocument, doc_id)
+    job_id = doc.last_job_id
+    doc.processing_state = S.failed.value  # the job itself is still pending
+    db_session.commit()
+
+    resp = _retry(client, auth_headers, doc_id)
+    assert resp.status_code == 202, resp.text
+    assert resp.json()["last_job_id"] == job_id
+    assert resp.json()["processing_state"] == S.queued.value
+
+
+@pytest.mark.parametrize("state", [S.preprocessed, S.completed, S.deletion_pending])
+def test_retry_is_refused_for_a_document_that_did_not_fail(
+    db_session, client, auth_headers, storage_dir, state
+):
+    user = _owner_session_user(db_session)
+    doc = _make_document_with_regions(db_session, owner_user_id=user.id)
+    doc.processing_state = state.value
+    db_session.commit()
+    assert _retry(client, auth_headers, doc.id).status_code == 409
+
+
+def test_retry_is_owner_scoped(client, failed_doc, second_user):
+    headers = {"Authorization": f"Bearer {second_user['tokens']['access_token']}"}
+    response = _retry(client, headers, failed_doc.id)
+    assert response.status_code == 404
+    assert response.json()["error"]["message"] == "Document not found"
+
+
+def test_recognition_is_refused_when_only_some_pages_were_prepared(
+    db_session, client, auth_headers, failed_doc
+):
+    """Otherwise the document would be reported complete with pages missing."""
+    db_session.add(
+        DocumentPage(
+            document_id=failed_doc.id,
+            page_number=1,
+            width_px=1,
+            height_px=1,
+            status=PageStatus.processed.value,
+            metadata_json={},
+        )
+    )
+    db_session.commit()
+    resp = client.post(f"/api/v1/documents/{failed_doc.id}/ocr", headers=auth_headers)
+    assert resp.status_code == 409, resp.text

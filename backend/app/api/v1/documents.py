@@ -269,6 +269,37 @@ def get_processing_status(
 
 
 @router.post(
+    "/{document_id}/process",
+    response_model=DocumentProcessingStatus,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def request_processing(
+    document_id: str,
+    actor: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+):
+    """Prepare an owned document again after it failed.
+
+    The stored original is read again and every page is prepared, so nothing has
+    to be uploaded. Repeating the call while a run is in flight returns that
+    run; a document that did not fail is refused with a 409.
+    """
+    document = _owned_document(session, document_id, actor)
+    job = ingestion.retry_processing(session, document, org_id=document.org_id)
+    record_audit(
+        session,
+        action="document.process_requested",
+        actor_id=actor.id,
+        org_id=document.org_id,
+        resource_type="source_document",
+        resource_id=document.id,
+        details={"job_id": str(job.id)},
+    )
+    session.commit()
+    return _processing_status(session, document)
+
+
+@router.post(
     "/{document_id}/ocr",
     response_model=DocumentProcessingStatus,
     status_code=status.HTTP_202_ACCEPTED,

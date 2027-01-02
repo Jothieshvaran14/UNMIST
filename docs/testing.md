@@ -70,13 +70,13 @@ Last verified full runs on Python 3.10:
 
 | Target | Result |
 | --- | --- |
-| SQLite (default) | **449 passed, 16 skipped** |
-| PostgreSQL 16 (no S3 service) | **463 passed, 2 skipped** (opt-in real-model OCR smoke, S3-service test) |
+| SQLite (default) | **457 passed, 16 skipped** |
+| PostgreSQL 16 (no S3 service) | **471 passed, 2 skipped** (opt-in real-model OCR smoke, S3-service test) |
 | S3 adapter against an S3-compatible service | **18 passed** |
 
 The 12 SQLite skips are the 10 PostgreSQL-specific regression tests plus the two
 S3-service tests; they run in the PostgreSQL/CI jobs. The frontend suite is
-**64 tests in 15 files** (Vitest + Testing Library, jsdom) and passes in about
+**66 tests in 16 files** (Vitest + Testing Library, jsdom) and passes in about
 29 seconds locally. It is component-level only; see
 [What is not covered](#what-is-not-covered-honest-gaps).
 
@@ -313,7 +313,7 @@ the single migration head. CI runs the same checks in the `postgres` job.
   an all-severity bandit run informationally, and reports `pip-audit`
   informationally — see [Continuous integration](#continuous-integration).
   Gitleaks scans the full git history. There is no fuzzing in CI.
-- **Frontend tests are component-level only.** 64 Vitest + Testing Library
+- **Frontend tests are component-level only.** 66 Vitest + Testing Library
   tests in 14 files cover protected-route redirect, question catalogue
   list/empty/error +
   retry, learner answer-key redaction, attempt creation → submission →
@@ -335,11 +335,11 @@ the single migration head. CI runs the same checks in the `postgres` job.
   it is off by default and refused in production. See
   [`security.md`](security.md).
 - **Deletion is covered over HTTP and through the real queue.**
-  `test_documents_ocr_trigger_and_deletion.py` (19 tests) exercises
+  `test_documents_ocr_trigger_and_deletion.py` exercises
   `DELETE /documents/{id}` (202, idempotent while pending, owner-scoped 404,
   audited), `POST /documents/{id}/ocr` (202 on eligibility, 409 before
   preprocessing, the active job returned instead of a second schedule, owner
-  scope, audit), the purge pipeline (storage objects removed before rows,
+  scope, audit), `POST /documents/{id}/process` (retry after failed preparation), the purge pipeline (storage objects removed before rows,
   tombstone, retry-safety, refusal for non-pending documents, lost-lease stop,
   tenant isolation), a delete that races in-flight preprocessing/OCR/
   segmentation jobs, and one full dispatch through `job_service.run_once` with
