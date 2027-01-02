@@ -134,7 +134,7 @@ code → test mapping: [`docs/requirements-traceability.md`](docs/requirements-t
 | --- | --- |
 | Framework | React 18 + TypeScript 5.6 |
 | Build | Vite 5 |
-| Routing | react-router-dom 6 |
+| Routing | react-router-dom 7 |
 | Icons | lucide-react |
 | Styling | Plain CSS with centralized design tokens — dark-first evergreen forest, no UI framework |
 
@@ -637,12 +637,9 @@ See [`docs/security.md`](docs/security.md) for the threat model and full detail.
 - **Storage encryption is provider-enforced.** The S3 adapter can request
   `AES256`/`aws:kms`, but no encryption guarantee is claimed unless the bucket
   or volume actually enforces it.
-- **Dependency advisories:** `npm audit` reports 2 moderate advisories in
-  `react-router` 6.x (open redirect via `<Link>`/`useNavigate`, and an SSR
-  hydration issue). This app is a pure SPA with no SSR and does not consume
-  return-to URLs from query parameters, so neither is reachable through current
-  code paths — but the fix requires a major upgrade to react-router 7 and has
-  **not** been applied or validated.
+- **Dependency advisories:** the frontend's production `npm audit` is clean. On
+  the backend, `pip-audit` still reports advisories, most of them against Pillow
+  10.4.0; the full fix is Pillow 13, which needs Python 3.11 or newer.
 - **SAST and secret scanning run in CI.** Bandit gates on medium/high findings
   (the all-severity run is informational and prints the reviewed low-severity
   findings); gitleaks scans the full git history. The frontend job gates on
