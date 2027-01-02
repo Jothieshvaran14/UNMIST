@@ -338,7 +338,7 @@ Traced end to end, the document pipeline is **not** a closed loop:
 | Stage | Reached how |
 | --- | --- |
 | Upload → validation → private storage → row + `document.process` | API (`POST /documents/uploads`) |
-| Preprocessing | `document.process` handler, auto-enqueued |
+| Preprocessing | `document.process` handler, auto-enqueued; after a failure, API (`POST /documents/{id}/process`) |
 | **OCR** | API (`POST /documents/{id}/ocr`) + `document.ocr` handler |
 | Segmentation scheduling | API (`POST /documents/{id}/segment`) |
 | Segmentation → retrieval → review | API + `document.segment` handler |

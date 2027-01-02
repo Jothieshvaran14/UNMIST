@@ -245,6 +245,8 @@ export function DocumentDetailPage() {
   // can never schedule a second run.
   const [ocrRequesting, setOcrRequesting] = useState(false);
   const [ocrActionError, setOcrActionError] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const [retryError, setRetryError] = useState<string | null>(null);
 
   // Deletion: `deleting` blocks a second submit, `deleteError` keeps an honest
   // failure visible, and `deletionPhase` only advances to "confirmed" once the
@@ -391,6 +393,21 @@ export function DocumentDetailPage() {
     }
   }
 
+  async function retryPreparation() {
+    if (retrying) return;
+    setRetrying(true);
+    setRetryError(null);
+    try {
+      await api.retryProcessing(documentId);
+      toast.success("Preparation restarted", "The stored file is being read again.");
+      refreshAll();
+    } catch (err) {
+      setRetryError(toUserMessage(err));
+    } finally {
+      setRetrying(false);
+    }
+  }
+
   async function confirmDeletion() {
     // Guard first: one deletion request at a time.
     if (deleting) return;
@@ -508,6 +525,16 @@ export function DocumentDetailPage() {
           >
             Refresh
           </Button>
+          {failed && !ocrFailed && (
+            <Button
+              variant="primary"
+              onClick={retryPreparation}
+              loading={retrying}
+              icon={<RefreshCw />}
+            >
+              Retry preparation
+            </Button>
+          )}
           {ocrEligible && (
             <Button
               variant="primary"
@@ -561,6 +588,12 @@ export function DocumentDetailPage() {
         </div>
       )}
 
+      {retryError && (
+        <div style={{ marginBottom: "var(--space-4)" }}>
+          <Alert tone="danger" title="Preparation not restarted">{retryError}</Alert>
+        </div>
+      )}
+
       {ocrActionError && (
         <div style={{ marginBottom: "var(--space-4)" }}>
           <Alert tone="danger" title="Recognition not started">{ocrActionError}</Alert>
@@ -599,7 +632,7 @@ export function DocumentDetailPage() {
               <div className="mt-2 text-xs">
                 {ocrFailed
                   ? "Preparation succeeded, so “Retry recognition” re-runs recognition over the prepared pages. Repeating the request never starts a second run."
-                  : "Preparation did not finish, so recognition has nothing to read. The API exposes no endpoint to re-run preparation — re-uploading the same file creates a new record."}
+                  : "“Retry preparation” reads the stored file again. If it keeps failing, the file itself may be damaged: delete this document and upload a new copy."}
               </div>
             )}
           </Alert>

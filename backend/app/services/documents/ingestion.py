@@ -230,6 +230,12 @@ def enqueue_processing(
         state_machine.assert_transition(current, S.queued)
         document.processing_state = S.queued.value
 
+    # The first run is keyed by document, so a repeated upload cannot schedule
+    # it twice. Later runs need their own key, or the finished job would be
+    # returned and the document would wait for it forever.
+    key = f"{DOCUMENT_PROCESS_JOB}:{document.id}"
+    if document.last_job_id:
+        key = f"{key}:{_next_run(session, document, DOCUMENT_PROCESS_JOB)}"
     job = job_service.enqueue(
         session,
         job_type=DOCUMENT_PROCESS_JOB,
@@ -239,11 +245,39 @@ def enqueue_processing(
             "content_hash": document.content_hash,
         },
         tenant_id=org_id,
-        idempotency_key=f"{DOCUMENT_PROCESS_JOB}:{document.id}",
+        idempotency_key=key,
     )
     document.last_job_id = job.id
     session.flush()
     return job
+
+
+def retry_processing(
+    session: Session,
+    document: SourceDocument,
+    *,
+    org_id: Optional[str] = None,
+) -> Job:
+    """Prepare a failed or cancelled document again from its stored original.
+
+    A job that is still queued or running for the document is returned instead
+    of scheduling another: it may be the queue's own retry of the failure.
+    """
+    S = DocumentProcessingState
+    current = S(document.processing_state)
+    if current in {S.queued, S.preprocessing, S.failed, S.cancelled}:
+        active = _active_job(session, document.last_job_id)
+        if active is not None:
+            if active.job_type == DOCUMENT_PROCESS_JOB and current != S.preprocessing:
+                document.processing_state = S.queued.value
+                session.flush()
+            return active
+    if current not in {S.failed, S.cancelled}:
+        raise ConflictError(
+            "Only a document that failed can be prepared again",
+            details={"processing_state": current.value},
+        )
+    return enqueue_processing(session, document, org_id=org_id)
 
 
 def _active_job(session: Session, job_id: Optional[str]) -> Optional[Job]:
@@ -343,8 +377,8 @@ def enqueue_ocr(
     fail:
 
       * ``preprocessed`` may enter OCR for the first time;
-      * ``review_required`` / ``failed`` may re-enter it (recognition did not
-        finish, and the state graph permits re-entering ``ocr_processing``);
+      * ``review_required`` / ``failed`` may re-enter it when recognition is what
+        did not finish; if preparation failed, it has to be run again first;
       * ``queued`` / ``preprocessing`` / ``ocr_processing`` are already in
         flight, so an active job is returned instead of scheduling a duplicate;
       * anything else — including ``completed``, which is terminal for
@@ -379,6 +413,18 @@ def enqueue_ocr(
         raise ConflictError(
             "Document is not ready for OCR",
             details={"processing_state": current.value, "hint": "run preprocessing first"},
+        )
+    last_job = session.get(Job, document.last_job_id) if document.last_job_id else None
+    if (
+        current == S.failed
+        and last_job is not None
+        and last_job.job_type == DOCUMENT_PROCESS_JOB
+    ):
+        # Some pages may exist, but recognizing only those would report the
+        # document complete with the rest missing.
+        raise ConflictError(
+            "Document preparation did not finish",
+            details={"hint": "prepare the document again first"},
         )
     if not _prepare_pages_exist(session, document):
         raise ConflictError(

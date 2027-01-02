@@ -143,6 +143,22 @@ export function getProcessingStatus(
 }
 
 /**
+ * `POST /v1/documents/{id}/process` -> `DocumentProcessingStatus` (202).
+ *
+ * Prepares a failed document again from its stored original. Repeats return the
+ * run already in flight; a document that did not fail is a 409.
+ */
+export function retryProcessing(
+  documentId: string,
+  signal?: AbortSignal,
+): Promise<DocumentProcessingStatus> {
+  return request<DocumentProcessingStatus>(
+    `${V1}/documents/${encodeURIComponent(documentId)}/process`,
+    { method: "POST", signal },
+  );
+}
+
+/**
  * `POST /v1/documents/{id}/ocr` -> `DocumentProcessingStatus` (202).
  *
  * Server decides eligibility: `preprocessed` / `review_required` / `failed`
