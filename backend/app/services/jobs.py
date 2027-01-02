@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
-from typing import Callable, Optional
+from typing import Callable, Iterator, Optional
 
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from ..config import get_settings
@@ -22,6 +23,7 @@ from ..models.job import Job, JobStatus
 JobHandler = Callable[[Session, Job], None]
 
 _HANDLERS: dict[str, JobHandler] = {}
+_DEAD_HANDLERS: dict[str, JobHandler] = {}
 
 
 class PermanentJobError(Exception):
@@ -35,6 +37,20 @@ class PermanentJobError(Exception):
 def register_handler(job_type: str) -> Callable[[JobHandler], JobHandler]:
     def decorator(func: JobHandler) -> JobHandler:
         _HANDLERS[job_type] = func
+        return func
+
+    return decorator
+
+
+def register_dead_handler(job_type: str) -> Callable[[JobHandler], JobHandler]:
+    """Register what to do when a job of this type is given up on.
+
+    It runs in the transaction that marks the job ``dead``, also when the worker
+    died and the job's own handler had no chance to record anything.
+    """
+
+    def decorator(func: JobHandler) -> JobHandler:
+        _DEAD_HANDLERS[job_type] = func
         return func
 
     return decorator
@@ -83,7 +99,9 @@ def claim_next(
 
     Claiming is the single place ``attempts`` is incremented, so a job that
     keeps failing exhausts ``max_attempts`` and dies instead of retrying
-    forever. The claimed job also records ``started_at`` as its lease start.
+    forever. The caller must commit before running the job, or a failure would
+    roll the count back. ``started_at`` identifies the claim and ``heartbeat_at``
+    is when its lease was last renewed, if it was.
     """
     now = now or datetime.now(timezone.utc)
     query = select(Job).where(
@@ -106,6 +124,7 @@ def claim_next(
     job.status = JobStatus.running.value
     job.attempts += 1
     job.started_at = now
+    job.heartbeat_at = None
     session.flush()
     return job
 
@@ -121,28 +140,40 @@ def reclaim_expired(
     """
     now = now or datetime.now(timezone.utc)
     cutoff = now - timedelta(seconds=lease_seconds)
-    rows = (
-        session.execute(
-            select(Job).where(
-                Job.status == JobStatus.running.value,
-                Job.started_at <= cutoff,
-            )
-        )
-        .scalars()
-        .all()
+    query = select(Job).where(
+        Job.status == JobStatus.running.value,
+        func.coalesce(Job.heartbeat_at, Job.started_at) <= cutoff,
     )
+    # Two workers must not reclaim the same job: the slower one would put it
+    # back in the queue after the faster one had already started it again.
+    if session.get_bind().dialect.name == "postgresql":
+        query = query.with_for_update(skip_locked=True)
+    rows = session.execute(query).scalars().all()
     reclaimed: list[str] = []
     for job in rows:
         if job.attempts >= job.max_attempts:
-            job.status = JobStatus.dead.value
-            job.finished_at = now
-            job.error = (job.error or "") + " | lease expired; attempts exhausted"
+            _bury(
+                session,
+                job,
+                " | ".join(filter(None, [job.error, "lease expired; attempts exhausted"])),
+            )
         else:
             job.status = JobStatus.pending.value
             job.available_at = now
         reclaimed.append(job.id)
     session.flush()
     return reclaimed
+
+
+def _bury(session: Session, job: Job, error: str) -> None:
+    """Mark a job ``dead`` and let its type clean up after it."""
+    job.status = JobStatus.dead.value
+    job.finished_at = datetime.now(timezone.utc)
+    job.error = error[:4000]
+    on_dead = _DEAD_HANDLERS.get(job.job_type)
+    if on_dead is not None:
+        on_dead(session, job)
+    session.flush()
 
 
 def mark_succeeded(session: Session, job: Job) -> None:
@@ -155,11 +186,10 @@ def mark_succeeded(session: Session, job: Job) -> None:
 def mark_failed(
     session: Session, job: Job, error: str, *, retry_delay_seconds: float = 30.0
 ) -> None:
-    job.error = error[:4000]
     if job.attempts >= job.max_attempts:
-        job.status = JobStatus.dead.value
-        job.finished_at = datetime.now(timezone.utc)
+        _bury(session, job, error)
     else:
+        job.error = error[:4000]
         job.status = JobStatus.pending.value
         job.available_at = datetime.now(timezone.utc) + timedelta(seconds=retry_delay_seconds)
     session.flush()
@@ -187,10 +217,64 @@ def claim_still_held(
         return False
     if claimed_started_at is None or fresh.started_at is None:
         return True
-    # Second-level granularity matches DocumentPipeline._still_owns_lease.
     return fresh.started_at.replace(microsecond=0) == claimed_started_at.replace(
         microsecond=0
     )
+
+
+def _max_run_seconds() -> float:
+    """How long a lease is renewed before the job is presumed hung."""
+    settings = get_settings()
+    return max(
+        settings.preprocess_job_timeout_seconds,
+        settings.ocr_job_timeout_seconds,
+        settings.segment_job_timeout_seconds,
+    )
+
+
+@contextmanager
+def _keep_lease(
+    session_factory: sessionmaker[Session],
+    *,
+    job_id: str,
+    started_at: Optional[datetime],
+    lease_seconds: float,
+) -> Iterator[None]:
+    """Renew a claim in the background while its handler runs.
+
+    Renewal stops after the longest job time limit, so a hung handler still
+    loses its job in the end.
+    """
+    stop = threading.Event()
+    deadline = time.monotonic() + _max_run_seconds()
+
+    def renew() -> None:
+        while not stop.wait(lease_seconds / 3) and time.monotonic() < deadline:
+            try:
+                with session_factory() as session:
+                    session.execute(
+                        update(Job)
+                        .where(
+                            Job.id == job_id,
+                            Job.status == JobStatus.running.value,
+                            Job.started_at == started_at,
+                        )
+                        .values(heartbeat_at=datetime.now(timezone.utc))
+                        .execution_options(synchronize_session=False)
+                    )
+                    session.commit()
+            except Exception:  # noqa: BLE001 - the next renewal may succeed
+                get_logger("unmist.jobs").warning(
+                    "could not renew job lease", extra={"job_id": job_id}, exc_info=True
+                )
+
+    thread = threading.Thread(target=renew, name="unmist-job-lease", daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join(timeout=5)
 
 
 def run_once(
@@ -215,9 +299,19 @@ def run_once(
             mark_failed(session, job, f"No handler registered for job type '{job.job_type}'")
             session.commit()
             return job
-        claimed_started_at = job.started_at
+        job_id, claimed_started_at = job.id, job.started_at
+        # Commit the claim before running anything. A handler failure rolls the
+        # session back, which would otherwise undo the attempt count and let a
+        # failing job retry forever.
+        session.commit()
         try:
-            handler(session, job)
+            with _keep_lease(
+                session_factory,
+                job_id=job_id,
+                started_at=claimed_started_at,
+                lease_seconds=lease_seconds,
+            ):
+                handler(session, job)
             if claim_still_held(session, job.id, claimed_started_at):
                 mark_succeeded(session, job)
             else:
@@ -237,19 +331,14 @@ def run_once(
         except PermanentJobError as exc:
             # Input will never succeed on retry; do not burn the retry budget.
             session.rollback()
-            job = session.get(Job, job.id)
-            if job is not None:
-                job.error = str(exc)[:4000]
-                job.status = JobStatus.dead.value
-                job.finished_at = datetime.now(timezone.utc)
-                session.flush()
+            if claim_still_held(session, job_id, claimed_started_at):
+                _bury(session, job, str(exc))
             session.commit()
             return job
         except Exception as exc:  # noqa: BLE001 - persist the failure, then re-raise
             session.rollback()
-            # Re-claim by id after rollback so we can record the failure.
-            job = session.get(Job, job.id)
-            if job is not None:
+            # A worker that lost its lease must not overwrite the new owner's run.
+            if claim_still_held(session, job_id, claimed_started_at):
                 mark_failed(session, job, f"{type(exc).__name__}: {exc}")
             session.commit()
             raise

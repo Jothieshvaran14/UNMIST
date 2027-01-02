@@ -236,7 +236,9 @@ def _processing_status(
         ).scalar_one()
     )
     artifacts_ready = state == S.preprocessed
-    retry_available = state in {S.failed, S.cancelled}
+    retry_available = state in {S.failed, S.cancelled} or ingestion.deletion_stalled(
+        session, document
+    )
     return DocumentProcessingStatus(
         id=document.id,
         processing_state=document.processing_state,
@@ -329,7 +331,8 @@ def delete_document(
     as done.
 
     Calling this again while a purge is in flight returns the existing job, so
-    the endpoint is idempotent. Once ``deleted``, further reads return 404.
+    the endpoint is idempotent. If the purge ran out of attempts, calling it
+    again starts a new one. Once ``deleted``, further reads return 404.
     """
     document = _owned_document(session, document_id, actor)
     job = ingestion.enqueue_deletion(session, document, org_id=document.org_id)

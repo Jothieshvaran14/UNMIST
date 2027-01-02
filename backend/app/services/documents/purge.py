@@ -76,13 +76,9 @@ class DocumentPurgePipeline:
     # -- lease -------------------------------------------------------------
 
     def _still_owns_lease(self) -> bool:
-        fresh = self.session.get(Job, self.job.id)
-        if fresh is None or fresh.status != "running":
-            return False
-        if self._claimed_started_at is None or fresh.started_at is None:
-            return True
-        return fresh.started_at.replace(microsecond=0) == (
-            self._claimed_started_at.replace(microsecond=0)
+        """True if this worker still holds the job lease."""
+        return job_service.claim_still_held(
+            self.session, self.job.id, self._claimed_started_at
         )
 
     # -- storage -----------------------------------------------------------
@@ -109,10 +105,10 @@ class DocumentPurgePipeline:
             except NotFoundError:
                 # Already gone (a previous attempt got this far): success.
                 continue
-            except (ObjectStoreError, NotFoundError) as exc:
+            except ObjectStoreError as exc:
                 # A genuine I/O failure must fail the job so it is retried
                 # rather than reported as a completed deletion.
-                raise job_service.PermanentJobError(
+                raise RuntimeError(
                     f"Could not remove stored artifact: {type(exc).__name__}"
                 ) from exc
         return removed

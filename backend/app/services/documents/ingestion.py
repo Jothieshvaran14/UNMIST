@@ -19,7 +19,11 @@ from sqlalchemy.orm import Session
 
 from ...config import Settings, get_settings
 from ...errors import ConflictError, NotFoundError, PolicyError
-from ...models.documents import DocumentProcessingState
+from ...models.documents import (
+    DocumentErrorCategory,
+    DocumentProcessingState,
+    SegmentationStatus,
+)
 from ...models.job import Job, JobStatus
 from ...models.knowledge import (
     LicenseStatus,
@@ -254,6 +258,47 @@ def _active_job(session: Session, job_id: Optional[str]) -> Optional[Job]:
     return existing
 
 
+def deletion_stalled(session: Session, document: SourceDocument) -> bool:
+    """True when deletion was requested but no purge is queued or running."""
+    return (
+        document.processing_state == DocumentProcessingState.deletion_pending.value
+        and _active_job(session, document.last_job_id) is None
+    )
+
+
+def mark_job_abandoned(session: Session, job: Job) -> None:
+    """Record on the document that its job was given up on.
+
+    The pipelines record their own failures. This covers a worker that died,
+    after which the document would stay "in progress" with nothing running.
+    """
+    document = session.get(SourceDocument, job.payload.get("document_id") or "")
+    if document is None:
+        return
+    detail = "Processing stopped unexpectedly and ran out of attempts"
+    if job.job_type == DOCUMENT_SEGMENT_JOB:
+        if document.last_segment_job_id == job.id and document.segmentation_status in {
+            SegmentationStatus.scheduled.value,
+            SegmentationStatus.processing.value,
+        }:
+            document.segmentation_status = SegmentationStatus.failed.value
+            document.segmentation_error_category = DocumentErrorCategory.internal.value
+            document.segmentation_error_detail = detail
+        return
+    if document.last_job_id == job.id and document.processing_state in {
+        DocumentProcessingState.queued.value,
+        DocumentProcessingState.preprocessing.value,
+        DocumentProcessingState.ocr_processing.value,
+    }:
+        document.processing_state = DocumentProcessingState.failed.value
+        document.error_category = (
+            DocumentErrorCategory.ocr_failed.value
+            if job.job_type == DOCUMENT_OCR_JOB
+            else DocumentErrorCategory.internal.value
+        )
+        document.error_detail = detail
+
+
 def _prepare_pages_exist(session: Session, document: SourceDocument) -> bool:
     """True once preprocessing has persisted at least one page artifact."""
     from ...models.documents import DocumentPage
@@ -378,7 +423,8 @@ def enqueue_deletion(
     The returned job destroys this document's own storage artifacts and derived
     rows. Deletion only becomes ``deleted`` once that cleanup has actually
     finished, so a failed purge is retried rather than reported as done.
-    Calling this again while a purge is in flight returns the existing job.
+    Calling this again while a purge is in flight returns the existing job; once
+    a purge has given up, it schedules a new one.
     """
     from ...models.documents import DocumentProcessingState as S
     from . import state as state_machine
@@ -399,8 +445,9 @@ def enqueue_deletion(
         if existing is not None and existing.job_type == DOCUMENT_PURGE_JOB:
             return existing
 
-    state_machine.assert_transition(current, S.deletion_pending)
-    document.processing_state = S.deletion_pending.value
+    else:
+        state_machine.assert_transition(current, S.deletion_pending)
+        document.processing_state = S.deletion_pending.value
 
     run = _next_run(session, document, DOCUMENT_PURGE_JOB)
     job = job_service.enqueue(
@@ -440,7 +487,6 @@ def enqueue_segmentation(
     idempotent either way, so a re-run updates rather than duplicates.
     """
     from ...models.documents import OcrRegion as _OcrRegion
-    from ...models.documents import SegmentationStatus
 
     if document.segmentation_status in {
         SegmentationStatus.scheduled.value,

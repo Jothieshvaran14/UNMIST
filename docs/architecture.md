@@ -73,7 +73,10 @@ A **durable, DB-backed queue** (no external broker) runs long work out-of-band:
 - `services/jobs.py` — enqueue (idempotent), claim (sets `running`/`started_at`,
   increments `attempts`), lease reclamation of abandoned jobs, retry with
   backoff, dead-letter after max attempts, and `PermanentJobError` to fail
-  malformed input fast without burning retries.
+  malformed input fast without burning retries. The claim is committed before
+  the handler runs, so a failure or crash always counts as an attempt. A running
+  job renews its lease (`heartbeat_at`) until the longest job time limit. When a
+  job is given up on, a per-type hook marks its document or graph build failed.
 - `workers/handlers.py` — a registry of job handlers (`graph.build`,
   `document.process`).
 - `workers/runner.py` — a poll loop that claims and executes jobs.
@@ -353,8 +356,8 @@ SQLite (naive) and PostgreSQL (aware) behave identically. SQLite enables
 foreign-key enforcement and WAL for local dev/tests; PostgreSQL uses normal
 pooling with pre-ping and explicit connect/pool/recycle timeouts.
 
-**PostgreSQL 16 is a validated target.** The full migration chain (7 revisions,
-head `a8c4e1f70b36`) and the full backend suite run against real PostgreSQL both
+**PostgreSQL 16 is a validated target.** The full migration chain (8 revisions,
+head `b5d2f8a91c47`) and the full backend suite run against real PostgreSQL both
 locally and in CI; dedicated regression tests cover JSON, timezone-aware
 timestamps, FK cascade, unique idempotency, rollback, and `FOR UPDATE SKIP
 LOCKED` multi-worker claiming. This does not imply database-level multi-tenancy

@@ -43,6 +43,9 @@ class Job(IdMixin, TimestampMixin, Base):
         UTCDateTime, default=utcnow, nullable=False
     )
     started_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
+    # Renewed while the handler runs, so a long job is not mistaken for one
+    # whose worker died. ``started_at`` stays fixed: it identifies the claim.
+    heartbeat_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
     finished_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
     error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 

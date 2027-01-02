@@ -153,13 +153,8 @@ class DocumentOcrPipeline:
 
     def _still_owns_lease(self) -> bool:
         """True if this worker still holds the job lease."""
-        fresh = self.session.get(Job, self.job.id)
-        if fresh is None or fresh.status != "running":
-            return False
-        if self._claimed_started_at is None or fresh.started_at is None:
-            return True
-        return fresh.started_at.replace(microsecond=0) == (
-            self._claimed_started_at.replace(microsecond=0)
+        return job_service.claim_still_held(
+            self.session, self.job.id, self._claimed_started_at
         )
 
     # -- entry point -------------------------------------------------------

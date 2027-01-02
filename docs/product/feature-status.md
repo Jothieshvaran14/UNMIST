@@ -492,7 +492,7 @@ check and the production `npm audit` gate are clean.
 | Health endpoint | ✅ | health API |
 | Structured JSON logging + correlation IDs | ✅ | `logging.py` |
 | Audit events with redaction | ✅ | `services/audit.py` |
-| Alembic migrations (7 chained revisions, single head `a8c4e1f70b36`, 34 tables) | ✅ | verified vs SQLite and PostgreSQL via `scripts/verify_migration.py`; upgrade → downgrade → re-upgrade all clean on SQLite; fresh upgrade from empty on PostgreSQL |
+| Alembic migrations (8 chained revisions, single head `b5d2f8a91c47`, 34 tables) | ✅ | verified vs SQLite and PostgreSQL via `scripts/verify_migration.py`; upgrade → downgrade → re-upgrade all clean on SQLite; fresh upgrade from empty on PostgreSQL |
 | CI: lint (flake8), import order (isort), types (mypy), migration verify, tests, SAST (bandit medium+ gate), `pip-audit` (informational) | ✅ | `.github/workflows/ci.yml`, job `checks` |
 | CI: full-history secret scan (gitleaks) | ✅ | `.github/workflows/ci.yml`, job `security`; one audited test-only false positive in `.gitleaksignore` |
 | CI: frontend typecheck, unit/component tests (Vitest), production build, `npm audit` prod gate + full audit (informational) | ✅ | `.github/workflows/ci.yml`, job `frontend`; 58 tests in 14 files |
