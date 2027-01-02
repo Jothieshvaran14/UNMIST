@@ -73,9 +73,8 @@ jobs:
         continue-on-error: true
         run: python -m bandit -r backend/app scripts -q
 
-      # Informational: several pinned dependencies carry known advisories that
-      # have no fixed release yet (e.g. python-jose/ecdsa), so this step reports
-      # without gating. Tracked in docs/product/feature-status.md.
+      # Informational: a new advisory can appear at any time and may have no
+      # fixed release yet, so this step reports without gating.
       - name: Dependency audit (pip-audit, informational)
         continue-on-error: true
         run: |

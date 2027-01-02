@@ -68,12 +68,12 @@ def make_pdf(pages: int = 2) -> bytes:
     return buf.getvalue()
 
 
-def make_encrypted_pdf() -> bytes:
+def make_encrypted_pdf(algorithm: str = "RC4-128") -> bytes:
     from pypdf import PdfWriter
 
     writer = PdfWriter()
     writer.add_blank_page(width=595, height=842)
-    writer.encrypt("hunter2")
+    writer.encrypt("hunter2", algorithm=algorithm)
     buf = io.BytesIO()
     writer.write(buf)
     return buf.getvalue()
@@ -228,9 +228,10 @@ def test_validate_upload_rejects_a_pdf_that_trips_the_parser():
     assert exc.value.code == "malformed_file"
 
 
-def test_validate_upload_rejects_encrypted_pdf_with_clear_status():
+@pytest.mark.parametrize("algorithm", ["RC4-128", "AES-256"])
+def test_validate_upload_rejects_encrypted_pdf_with_clear_status(algorithm):
     with pytest.raises(ValidationError) as exc:
-        validate_upload(make_encrypted_pdf(), "locked.pdf")
+        validate_upload(make_encrypted_pdf(algorithm), "locked.pdf")
     assert exc.value.code == "encrypted_pdf"
 
 
