@@ -31,6 +31,8 @@ const question: Question = {
   id: "q1",
   topic_id: "t1",
   objective_id: null,
+  concept_id: null,
+  concept_name: null,
   version: 1,
   prompt: "What is 2 + 2?",
   question_type: "short_answer",

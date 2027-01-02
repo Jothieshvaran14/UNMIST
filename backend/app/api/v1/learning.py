@@ -71,16 +71,21 @@ def _is_topic_author(session: Session, *, topic: Topic, user: User) -> bool:
     return progress_service.is_topic_author(session, topic=topic, user=user)
 
 
-def _question_response(question: Question, *, reference_visible: bool) -> QuestionResponse:
+def _question_response(
+    session: Session, question: Question, *, reference_visible: bool
+) -> QuestionResponse:
     """Serialise a question, withholding the answer key from learners.
 
     ``reference_answer`` and ``checks`` stay in the database; they are simply
     not returned unless the caller may author assessments for the topic.
     """
+    concept = authoring_service.question_concept(session, question)
     return QuestionResponse(
         id=question.id,
         topic_id=question.topic_id,
         objective_id=question.objective_id,
+        concept_id=concept.id if concept else None,
+        concept_name=concept.canonical_name if concept else None,
         version=question.version,
         prompt=question.prompt,
         question_type=question.question_type,
@@ -124,7 +129,7 @@ def create_question(
         session, actor=actor, payload=payload
     )
     session.commit()
-    return _question_response(question, reference_visible=True)
+    return _question_response(session, question, reference_visible=True)
 
 
 @router.patch("/questions/{question_id}", response_model=QuestionResponse)
@@ -139,7 +144,7 @@ def update_question(
         session, actor=actor, question=question, payload=payload
     )
     session.commit()
-    return _question_response(question, reference_visible=True)
+    return _question_response(session, question, reference_visible=True)
 
 
 @router.get("/questions", response_model=Page[QuestionSummaryResponse])
@@ -229,7 +234,9 @@ def get_question(
     question = _load_authorized_question(session, question_id, actor)
     topic = graph_service.get_topic(session, question.topic_id)
     return _question_response(
-        question, reference_visible=_is_topic_author(session, topic=topic, user=actor)
+        session,
+        question,
+        reference_visible=_is_topic_author(session, topic=topic, user=actor),
     )
 
 
@@ -510,7 +517,8 @@ def submit_attempt(
     actor: User = Depends(get_current_user),
     session: Session = Depends(get_db),
 ):
-    attempt = session.get(AssessmentAttempt, attempt_id)
+    # Locked so that a double click cannot grade and count one answer twice.
+    attempt = session.get(AssessmentAttempt, attempt_id, with_for_update=True)
     if attempt is None or attempt.learner_id != actor.id:
         raise NotFoundError("Attempt not found")
     grading_service.submit_attempt(

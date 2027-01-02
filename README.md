@@ -57,7 +57,7 @@ several items there are load-bearing, not decoration.
 | Portfolios & public profiles | ✅ working | Curated items, public read-only endpoint |
 | Audit log | ✅ working | Append-only events with secret redaction |
 | Migrations | ✅ working | 7 chained revisions, single head `a8c4e1f70b36`, verified against SQLite and PostgreSQL |
-| Web frontend | ✅ working | React SPA with a dark evergreen design system; 59 Vitest component tests; see below |
+| Web frontend | ✅ working | React SPA with a dark evergreen design system; 63 Vitest component tests; see below |
 | Production containers | ✅ built + smoke-tested locally | Non-root API/worker and nginx SPA images; Compose stack with PostgreSQL, migrations, worker, private storage |
 | Deployment smoke test | ✅ locally verified | Disposable end-to-end flow; restart-in-flight and two-worker runs passed |
 | Overview dashboard | ✅ working | `GET /overview`; real owner/learner-scoped counts, provisional mastery distribution, persisted recent activity |
@@ -533,8 +533,8 @@ Last verified runs on Python 3.10:
 
 | Target | Result |
 | --- | --- |
-| SQLite (default suite) | **420 passed, 12 skipped** |
-| PostgreSQL 16 (full suite, no S3 service) | **430 passed, 2 skipped** |
+| SQLite (default suite) | **427 passed, 15 skipped** |
+| PostgreSQL 16 (full suite, no S3 service) | **440 passed, 2 skipped** |
 | S3 adapter vs S3-compatible service | **18 passed** (opt-in) |
 
 The PostgreSQL-run skips are `test_documents_ocr_smoke.py`, an opt-in real-model
@@ -567,7 +567,7 @@ CI (`.github/workflows/ci.yml`) runs on pushes to `main` and on pull requests:
 
 **Known testing gaps:**
 
-- **Frontend tests are component-level only.** 59 Vitest + Testing Library
+- **Frontend tests are component-level only.** 63 Vitest + Testing Library
   tests cover route protection, catalogue empty/error/retry, answer-key
   redaction, attempt submission and persisted results, document stage
   attribution, deletion honesty, segment review, question/rubric authoring and
@@ -657,10 +657,9 @@ These are real and deliberately visible:
 1. **Document deletion has no retention schedule.** `DELETE /documents/{id}`
    purges a document immediately (storage + derived rows + tombstone);
    `Org.data_retention_days` is stored but not enforced.
-2. **Mastery and progress are not recomputed after human review.** A reviewer
-   can correct a criterion score and the attempt's final score is recomputed,
-   but the BKT mastery estimate and progress signals are not re-run. Treat a
-   review correction as an assessment-score change, not a mastery update.
+2. **Mastery only counts attempts at questions linked to a concept.** The author
+   picks the concept in the question editor. Earlier attempts are not counted
+   when a question is linked later.
 3. **Retention schedules cannot be mutated** via the API.
 4. **Graph relationships are read-only and rule-derived.** `GET /graph` exposes
    stored concepts and relationships, but there is no graph write/authoring API,
@@ -681,7 +680,7 @@ These are real and deliberately visible:
     deployed to a real environment; there is no automated backup, TLS edge, or
     autoscaling. Local object storage is not shared across hosts (use
     S3-compatible storage for multi-host).
-12. **Frontend tests are component-level only** — 59 Vitest tests cover the main
+12. **Frontend tests are component-level only** — 63 Vitest tests cover the main
     UI state paths with a mocked API client; there is no browser end-to-end
     suite in CI.
 13. **Live recognition in this environment was exercised with the sanctioned

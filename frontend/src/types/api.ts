@@ -465,6 +465,9 @@ export interface QuestionSummary {
  * grading key is withheld rather than imply the question has none.
  */
 export interface Question extends QuestionSummary {
+  /** The concept whose mastery attempts update; null when not linked. */
+  concept_id: string | null;
+  concept_name: string | null;
   reference_answer: string | null;
   checks: Array<Record<string, unknown>>;
   reference_visible: boolean;

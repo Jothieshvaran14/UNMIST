@@ -91,7 +91,13 @@ def record_progress(session: Session, attempt: AssessmentAttempt) -> None:
     A passing attempt (score >= 60% of max) counts as a correct observation;
     otherwise it counts as incorrect. Retention is scheduled separately from
     mastery so that forgetting is not confused with never having learned.
+
+    Criteria awaiting human review score zero until someone decides, which is
+    not evidence of a wrong answer. Such an attempt is skipped here and recorded
+    by the review that resolves its last criterion.
     """
+    if attempt.review_state == "pending":
+        return
     question = session.get(Question, attempt.question_id)
     if question is None or not question.objective_id:
         return

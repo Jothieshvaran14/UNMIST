@@ -360,6 +360,7 @@ export interface QuestionCreateInput {
   org_id?: string;
   topic_id: string;
   objective_id?: string | null;
+  concept_id?: string | null;
   prompt: string;
   question_type: string;
   reference_answer?: string | null;
@@ -371,6 +372,7 @@ export interface QuestionUpdateInput {
   expected_version: number;
   topic_id?: string;
   objective_id?: string | null;
+  concept_id?: string | null;
   prompt?: string;
   question_type?: string;
   reference_answer?: string | null;

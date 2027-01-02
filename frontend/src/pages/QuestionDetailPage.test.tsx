@@ -38,6 +38,8 @@ const question: Question = {
   id: "q1",
   topic_id: "t1",
   objective_id: null,
+  concept_id: null,
+  concept_name: null,
   version: 1,
   prompt: "What is 2 + 2? Explain how you know.",
   question_type: "short_answer",
@@ -163,6 +165,18 @@ describe("QuestionDetailPage", () => {
     getTopic.mockResolvedValue(topic);
     listRubrics.mockResolvedValue([rubric]);
     listAttempts.mockResolvedValue(emptyAttempts);
+  });
+
+  it("names the concept a question counts toward, or says there is none", async () => {
+    const { unmount } = renderPage();
+    expect(
+      await screen.findByText("Not linked. Attempts do not update mastery."),
+    ).toBeInTheDocument();
+    unmount();
+
+    getQuestion.mockResolvedValue({ ...question, concept_id: "c1", concept_name: "Addition" });
+    renderPage();
+    expect(await screen.findByText("Addition")).toBeInTheDocument();
   });
 
   it("withholds the answer key and grading checks from a learner", async () => {

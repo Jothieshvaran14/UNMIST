@@ -16,7 +16,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from ...errors import ConflictError, NotFoundError, ValidationError
-from ...models.knowledge import LearningObjective, Topic
+from ...models.knowledge import Concept, LearningObjective, Topic
 from ...models.learning import Question, Rubric
 from ...models.org import OrgMembership
 from ...schemas.learning import (
@@ -84,6 +84,49 @@ def _load_objective(
     return objective
 
 
+def _check_concept(session: Session, *, concept_id: str, topic_id: str) -> None:
+    concept = session.get(Concept, concept_id)
+    if concept is None:
+        raise NotFoundError("Concept not found")
+    if concept.topic_id != topic_id:
+        raise ValidationError("Concept belongs to a different topic")
+
+
+def question_concept(session: Session, question: Question) -> Optional[Concept]:
+    """The concept a question is evidence for, through its objective."""
+    if question.objective_id is None:
+        return None
+    return session.execute(
+        select(Concept)
+        .join(LearningObjective, LearningObjective.concept_id == Concept.id)
+        .where(LearningObjective.id == question.objective_id)
+    ).scalar_one_or_none()
+
+
+def _link_concept(
+    session: Session, *, actor, question: Question, concept_id: Optional[str]
+) -> None:
+    """Point a question at a concept, or at none.
+
+    Objectives can be shared, so a change gives this question its own objective
+    instead of editing one that other questions may use.
+    """
+    if concept_id is not None:
+        _check_concept(session, concept_id=concept_id, topic_id=question.topic_id)
+    current = question_concept(session, question)
+    if (current.id if current else None) == concept_id:
+        return
+    objective = LearningObjective(
+        topic_id=question.topic_id,
+        concept_id=concept_id,
+        statement=question.prompt,
+        created_by=actor.id,
+    )
+    session.add(objective)
+    session.flush()
+    question.objective_id = objective.id
+
+
 # ---------------------------------------------------------------------------
 # Questions
 # ---------------------------------------------------------------------------
@@ -103,8 +146,13 @@ def create_question(
             session, objective_id=payload.objective_id, topic_id=topic.id
         )
     else:
+        if payload.concept_id:
+            _check_concept(session, concept_id=payload.concept_id, topic_id=topic.id)
         objective = LearningObjective(
-            topic_id=topic.id, statement=payload.prompt, created_by=actor.id
+            topic_id=topic.id,
+            concept_id=payload.concept_id or None,
+            statement=payload.prompt,
+            created_by=actor.id,
         )
         session.add(objective)
         session.flush()
@@ -176,6 +224,13 @@ def update_question(
 
     if "prompt" in fields and payload.prompt is not None:
         question.prompt = payload.prompt
+    if "concept_id" in fields:
+        _link_concept(
+            session,
+            actor=actor,
+            question=question,
+            concept_id=payload.concept_id or None,
+        )
     if "question_type" in fields and payload.question_type is not None:
         question.question_type = payload.question_type
     if "reference_answer" in fields:

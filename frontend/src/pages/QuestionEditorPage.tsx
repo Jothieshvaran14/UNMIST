@@ -43,6 +43,7 @@ const QUESTION_TYPES = [
 
 interface FormState {
   topicId: string;
+  conceptId: string;
   prompt: string;
   questionType: string;
   referenceAnswer: string;
@@ -50,6 +51,7 @@ interface FormState {
 
 const EMPTY_FORM: FormState = {
   topicId: "",
+  conceptId: "",
   prompt: "",
   questionType: "short_answer",
   referenceAnswer: "",
@@ -119,10 +121,22 @@ export function QuestionEditorPage() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
 
+  // Tagged with its topic so a previous topic's concepts are never offered.
+  const concepts = useAsyncData(
+    async (signal) => {
+      const topicId = form.topicId;
+      const graph = await api.getKnowledgeGraph({ topic_id: topicId, limit: 1000 }, signal);
+      return { topicId, nodes: graph.nodes };
+    },
+    [form.topicId],
+    { enabled: Boolean(form.topicId) },
+  );
+
   useEffect(() => {
     if (!isEdit || !question.data || initialized) return;
     setForm({
       topicId: question.data.topic_id,
+      conceptId: question.data.concept_id ?? "",
       prompt: question.data.prompt,
       questionType: question.data.question_type,
       referenceAnswer: question.data.reference_answer ?? "",
@@ -193,6 +207,7 @@ export function QuestionEditorPage() {
             topic_id: form.topicId,
             prompt: form.prompt.trim(),
             question_type: form.questionType,
+            concept_id: form.conceptId || null,
             reference_answer: form.referenceAnswer.trim() || null,
             checks: payloadChecks,
           })
@@ -201,6 +216,7 @@ export function QuestionEditorPage() {
             topic_id: form.topicId,
             prompt: form.prompt.trim(),
             question_type: form.questionType,
+            concept_id: form.conceptId || null,
             reference_answer: form.referenceAnswer.trim() || null,
             checks: payloadChecks,
           });
@@ -264,6 +280,31 @@ export function QuestionEditorPage() {
         </div>
       </div>
     );
+  }
+
+  const loadedConcepts =
+    concepts.data?.topicId === form.topicId ? concepts.data.nodes : null;
+  const conceptOptions = (loadedConcepts ?? []).map(({ id, canonical_name }) => ({
+    id,
+    name: canonical_name,
+  }));
+  // Keep showing the saved concept while the list loads, or if it cannot load.
+  if (form.conceptId && !conceptOptions.some((option) => option.id === form.conceptId)) {
+    conceptOptions.unshift({
+      id: form.conceptId,
+      name: question.data?.concept_name ?? form.conceptId,
+    });
+  }
+  let conceptHint = "Attempts update the learner's mastery of this concept.";
+  if (!form.topicId) {
+    conceptHint = "Choose a topic first.";
+  } else if (concepts.error) {
+    conceptHint = "This topic's concepts could not be loaded. Reload the page to choose one.";
+  } else if (loadedConcepts?.length === 0) {
+    conceptHint =
+      "This topic has no concepts yet. Build its graph in Knowledge, then link this question.";
+  } else if (!form.conceptId) {
+    conceptHint = "Without a concept, attempts do not update mastery or schedule reviews.";
   }
 
   const availableTopics = topics.data?.items ?? [];
@@ -333,7 +374,7 @@ export function QuestionEditorPage() {
                   value={form.topicId}
                   disabled={submitting}
                   aria-invalid={fieldErrors.topicId ? "true" : undefined}
-                  onChange={(event) => change({ topicId: event.target.value })}
+                  onChange={(event) => change({ topicId: event.target.value, conceptId: "" })}
                 >
                   <option value="">Choose a topic…</option>
                   {availableTopics.map((topic) => (
@@ -359,6 +400,23 @@ export function QuestionEditorPage() {
                 </select>
               </Field>
             </div>
+
+            <Field label="Concept" htmlFor="question-concept" hint={conceptHint}>
+              <select
+                id="question-concept"
+                className="input"
+                value={form.conceptId}
+                disabled={submitting || !form.topicId}
+                onChange={(event) => change({ conceptId: event.target.value })}
+              >
+                <option value="">Not linked</option>
+                {conceptOptions.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
 
             <Field
               label="Prompt"
@@ -392,11 +450,6 @@ export function QuestionEditorPage() {
                 onChange={(event) => change({ referenceAnswer: event.target.value })}
               />
             </Field>
-
-            <Alert tone="info" title="Learning objective">
-              A learning objective is created automatically for a new question. The API
-              does not expose an objective picker, so this form does not invent one.
-            </Alert>
           </div>
         </Card>
 

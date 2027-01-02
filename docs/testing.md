@@ -70,8 +70,8 @@ Last verified full runs on Python 3.10:
 
 | Target | Result |
 | --- | --- |
-| SQLite (default) | **420 passed, 12 skipped** |
-| PostgreSQL 16 (no S3 service) | **430 passed, 2 skipped** (opt-in real-model OCR smoke, S3-service test) |
+| SQLite (default) | **427 passed, 15 skipped** |
+| PostgreSQL 16 (no S3 service) | **440 passed, 2 skipped** (opt-in real-model OCR smoke, S3-service test) |
 | S3 adapter against an S3-compatible service | **18 passed** |
 
 The 12 SQLite skips are the 10 PostgreSQL-specific regression tests plus the two
@@ -104,6 +104,7 @@ Test categories, reported separately:
 | `test_nginx_config.py` | No nginx `location` drops the server-level security headers |
 | `test_portfolio_migration.py` | Existing portfolio items are relabelled as self-reported |
 | `test_mastery.py` | BKT mastery updates and state thresholds |
+| `test_mastery_tracking.py` | Concept links on questions; attempts and resolved reviews updating mastery and retention |
 | `test_diagnosis.py` | Prerequisite-gap hypotheses, question selection, `insufficient_evidence` |
 | `test_retention.py` | Spaced schedule, review recording, due queries |
 | `test_portfolio.py` | Portfolio curation, public read-only endpoint |
@@ -312,7 +313,7 @@ the single migration head. CI runs the same checks in the `postgres` job.
   an all-severity bandit run informationally, and reports `pip-audit`
   informationally — see [Continuous integration](#continuous-integration).
   Gitleaks scans the full git history. There is no fuzzing in CI.
-- **Frontend tests are component-level only.** 59 Vitest + Testing Library
+- **Frontend tests are component-level only.** 63 Vitest + Testing Library
   tests in 14 files cover protected-route redirect, question catalogue
   list/empty/error +
   retry, learner answer-key redaction, attempt creation → submission →
