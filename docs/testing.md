@@ -70,13 +70,13 @@ Last verified full runs on Python 3.10:
 
 | Target | Result |
 | --- | --- |
-| SQLite (default) | **427 passed, 15 skipped** |
-| PostgreSQL 16 (no S3 service) | **440 passed, 2 skipped** (opt-in real-model OCR smoke, S3-service test) |
+| SQLite (default) | **449 passed, 16 skipped** |
+| PostgreSQL 16 (no S3 service) | **463 passed, 2 skipped** (opt-in real-model OCR smoke, S3-service test) |
 | S3 adapter against an S3-compatible service | **18 passed** |
 
 The 12 SQLite skips are the 10 PostgreSQL-specific regression tests plus the two
 S3-service tests; they run in the PostgreSQL/CI jobs. The frontend suite is
-**59 tests in 15 files** (Vitest + Testing Library, jsdom) and passes in about
+**64 tests in 15 files** (Vitest + Testing Library, jsdom) and passes in about
 29 seconds locally. It is component-level only; see
 [What is not covered](#what-is-not-covered-honest-gaps).
 
@@ -108,7 +108,7 @@ Test categories, reported separately:
 | `test_diagnosis.py` | Prerequisite-gap hypotheses, question selection, `insufficient_evidence` |
 | `test_retention.py` | Spaced schedule, review recording, due queries |
 | `test_portfolio.py` | Portfolio curation, public read-only endpoint |
-| `test_jobs_queue.py` | Queue claim/lease/attempts, bounded retry, permanent errors, reclamation |
+| `test_jobs_queue.py` | Queue attempts, bounded retry, permanent errors, lease renewal and reclamation, lost leases, cleanup after dead jobs, graph build status |
 | `test_documents_validation.py` | Magic-byte + real-parser upload validation, limits, filename sanitization |
 | `test_documents_ingestion.py` | Upload/storage/state machine, authorization, IDOR, processing-status API |
 | `test_documents_preprocess.py` | Image normalization, EXIF, downscale, coordinate mapping, PDF rasterization + limits |
@@ -276,7 +276,7 @@ backend suite run against a real PostgreSQL 16 server, locally and in CI. The
 specific concerns previously listed are resolved and covered:
 
 - The `CURRENT_TIMESTAMP` server default renders valid PostgreSQL DDL; the full
-  chain applies from an empty database to head `a8c4e1f70b36`.
+  chain applies from an empty database to head `b5d2f8a91c47`.
 - `jobs.claim_next` uses `FOR UPDATE SKIP LOCKED` on PostgreSQL, and a regression
   test proves two workers claim distinct rows and that an expired lease is
   reclaimed.
@@ -313,7 +313,7 @@ the single migration head. CI runs the same checks in the `postgres` job.
   an all-severity bandit run informationally, and reports `pip-audit`
   informationally — see [Continuous integration](#continuous-integration).
   Gitleaks scans the full git history. There is no fuzzing in CI.
-- **Frontend tests are component-level only.** 63 Vitest + Testing Library
+- **Frontend tests are component-level only.** 64 Vitest + Testing Library
   tests in 14 files cover protected-route redirect, question catalogue
   list/empty/error +
   retry, learner answer-key redaction, attempt creation → submission →

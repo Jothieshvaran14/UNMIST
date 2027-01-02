@@ -70,7 +70,7 @@ against an unintended database.
 
 Alembic is the only schema-change mechanism. Current state:
 
-- **7 chained revisions**, single head `a8c4e1f70b36`.
+- **8 chained revisions**, single head `b5d2f8a91c47`.
 - **34 application tables** (35 including `alembic_version`).
 - Fresh upgrade from an empty PostgreSQL database succeeds.
 
@@ -127,7 +127,7 @@ What was actually run (local, not cloud-deployed):
 
 | Check | Result |
 | --- | --- |
-| Fresh PostgreSQL 16 database, full Alembic chain from empty | Passed; head `a8c4e1f70b36` |
+| Fresh PostgreSQL 16 database, full Alembic chain from empty | Passed; head `b5d2f8a91c47` |
 | `verify_migration.py` against PostgreSQL | 35 tables (incl. `alembic_version`), all model columns present |
 | Full backend suite against PostgreSQL 16 | **430 passed, 2 skipped** (opt-in real-model OCR smoke, S3-service test) |
 | Full backend suite against SQLite | **420 passed, 12 skipped** (PostgreSQL-specific and S3-service tests) |

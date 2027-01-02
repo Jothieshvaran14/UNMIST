@@ -368,3 +368,29 @@ def test_one_attempt_cannot_be_submitted_twice_at_once(
                 second.result(timeout=1)
             other.commit()
             assert second.result(timeout=10).status_code == 409
+
+
+def test_two_workers_do_not_reclaim_the_same_job(db_session, session_factory):
+    """The slower one would put a job back that the faster one already runs."""
+    db_session.add(
+        Job(
+            job_type="t",
+            payload={},
+            status=JobStatus.running.value,
+            attempts=1,
+            started_at=datetime.now(timezone.utc) - timedelta(hours=1),
+        )
+    )
+    db_session.commit()
+    assert len(jobs.reclaim_expired(db_session, lease_seconds=300)) == 1
+
+    def reclaim():
+        with session_factory() as other:
+            return jobs.reclaim_expired(other, lease_seconds=300)
+
+    with ThreadPoolExecutor(1) as pool:
+        second = pool.submit(reclaim)
+        try:
+            assert second.result(timeout=3) == []
+        finally:
+            db_session.commit()

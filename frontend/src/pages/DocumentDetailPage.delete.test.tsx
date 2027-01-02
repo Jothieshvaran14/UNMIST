@@ -149,4 +149,23 @@ describe("DocumentDetailPage deletion", () => {
     expect(await screen.findByText("Documents page")).toBeInTheDocument();
     expect(screen.getByText("Document deleted")).toBeInTheDocument();
   });
+
+  it("lets a deletion that gave up be requested again", async () => {
+    const pending = { ...document, processing_state: "deletion_pending" };
+    getDocument.mockResolvedValue(pending);
+    getProcessingStatus.mockResolvedValue({
+      ...processing,
+      processing_state: "deletion_pending",
+      retry_available: true,
+    });
+    deleteDocument.mockResolvedValue(processing);
+
+    const user = userEvent.setup();
+    renderDetail();
+
+    expect(await screen.findByText("Deletion did not finish")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^delete$/i }));
+    await user.click(await screen.findByRole("button", { name: /delete document/i }));
+    expect(deleteDocument).toHaveBeenCalledTimes(1);
+  });
 });

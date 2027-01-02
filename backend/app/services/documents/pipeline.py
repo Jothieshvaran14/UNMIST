@@ -45,7 +45,7 @@ from ...models.documents import DocumentProcessingState as S
 from ...models.documents import (
     PageStatus,
 )
-from ...models.job import Job, JobStatus
+from ...models.job import Job
 from ...models.knowledge import SourceDocument
 from ...services import jobs as job_service
 from ...services.audit import record_audit
@@ -95,29 +95,13 @@ class DocumentPipeline:
         self.limits = PageLimits.from_settings(self.settings)
         # Lease ownership is established at claim time by the queue.
         self._claimed_started_at: Optional[datetime] = job.started_at
-        self._claimed_attempts: Optional[int] = job.attempts
 
     # -- lease ------------------------------------------------------------
 
     def _still_owns_lease(self) -> bool:
-        """True if this worker still holds the job lease.
-
-        The queue records ``started_at`` on claim. If a lease expired and the
-        job was reclaimed (and possibly re-claimed by another worker),
-        ``started_at`` changes. A stale worker must not finalize state.
-        """
-        fresh = self.session.get(Job, self.job.id)
-        if fresh is None:
-            return False
-        if fresh.status != JobStatus.running.value:
-            return False
-        if self._claimed_started_at is None:
-            return True
-        if fresh.started_at is None:
-            return True
-        # Compare as timestamps to tolerate DB microsecond truncation.
-        return fresh.started_at.replace(microsecond=0) == (
-            self._claimed_started_at.replace(microsecond=0)
+        """True if this worker still holds the job lease."""
+        return job_service.claim_still_held(
+            self.session, self.job.id, self._claimed_started_at
         )
 
     # -- entry point ------------------------------------------------------

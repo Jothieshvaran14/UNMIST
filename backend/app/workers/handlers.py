@@ -5,13 +5,17 @@ Importing this module registers all handlers with the job service.
 
 from __future__ import annotations
 
-from ..models.knowledge import Topic
+from typing import Optional
+
+from ..errors import ValidationError
+from ..models.knowledge import GraphBuild, GraphBuildStatus, Topic
 from ..services import jobs
 from ..services.documents.ingestion import (
     DOCUMENT_OCR_JOB,
     DOCUMENT_PROCESS_JOB,
     DOCUMENT_PURGE_JOB,
     DOCUMENT_SEGMENT_JOB,
+    mark_job_abandoned,
 )
 from ..services.knowledge import concept_extraction, graph_service
 
@@ -20,18 +24,51 @@ from ..services.knowledge import concept_extraction, graph_service
 def handle_graph_build(session, job) -> None:
     topic_id = job.payload.get("topic_id")
     if not topic_id:
-        raise ValueError("graph.build job is missing 'topic_id'")
+        raise jobs.PermanentJobError("graph.build job is missing 'topic_id'")
     topic = session.get(Topic, topic_id)
     if topic is None:
-        raise ValueError(f"Topic '{topic_id}' no longer exists")
+        raise jobs.PermanentJobError(f"Topic '{topic_id}' no longer exists")
+    build = _requested_build(session, job)
+    if build is not None and build.status == GraphBuildStatus.succeeded.value:
+        # Redelivered after the worker published but before it could say so.
+        return
     extractor = concept_extraction.get_extractor()
-    graph_service.run_graph_build(
-        session,
-        topic=topic,
-        extractor=extractor,
-        created_by=job.payload.get("created_by"),
-        trigger="job",
-    )
+    try:
+        graph_service.run_graph_build(
+            session,
+            topic=topic,
+            extractor=extractor,
+            created_by=job.payload.get("created_by"),
+            trigger="job",
+            build=build,
+        )
+    except ValidationError as exc:
+        # The sources themselves are the problem; trying again cannot help.
+        raise jobs.PermanentJobError(str(exc)) from exc
+    except Exception:
+        if build is not None and job.attempts < job.max_attempts:
+            build.status = "queued"
+            session.commit()
+        raise
+
+
+def _requested_build(session, job) -> Optional[GraphBuild]:
+    """The build row the API created and the client is polling."""
+    build_id = job.payload.get("build_id")
+    return session.get(GraphBuild, build_id) if build_id else None
+
+
+@jobs.register_dead_handler("graph.build")
+def handle_dead_graph_build(session, job) -> None:
+    build = _requested_build(session, job)
+    if build is not None and build.status in {"queued", GraphBuildStatus.running.value}:
+        build.status = GraphBuildStatus.failed.value
+        build.error = job.error
+        build.finished_at = job.finished_at
+
+
+for _job_type in (DOCUMENT_PROCESS_JOB, DOCUMENT_OCR_JOB, DOCUMENT_SEGMENT_JOB):
+    jobs.register_dead_handler(_job_type)(mark_job_abandoned)
 
 
 @jobs.register_handler(DOCUMENT_PROCESS_JOB)

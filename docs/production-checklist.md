@@ -14,7 +14,7 @@ done.
 | Item | State | Evidence / next step |
 | --- | --- | --- |
 | PostgreSQL 16 as a supported target | Done + CI | Full suite and migrations run on `postgres:16-alpine`; CI `postgres` job |
-| Fresh install from empty database | Done | Alembic chain to head `a8c4e1f70b36` |
+| Fresh install from empty database | Done | Alembic chain to head `b5d2f8a91c47` |
 | Schema matches ORM metadata | Done + CI | `scripts/verify_migration.py` checks tables, columns, head |
 | Production rejects SQLite / missing URL | Done | Startup validation raises `ConfigurationError` |
 | Connection pooling, pre-ping, timeouts | Done | `backend/app/db.py`; pool settings exercised on PostgreSQL |

@@ -844,3 +844,69 @@ def test_ocr_and_delete_denied_for_a_different_tenant(
     control = client.post(f"/api/v1/documents/{doc.id}/ocr", headers=auth_headers)
     assert control.status_code == 202, control.text
     assert control.json()["processing_state"] == S.ocr_processing.value
+
+
+# --- purge failures ---------------------------------------------------------
+
+
+def _break_storage(monkeypatch):
+    from app.services.storage import ObjectStoreError
+
+    def broken(_self, _key):
+        raise ObjectStoreError("simulated outage")
+
+    monkeypatch.setattr(type(get_object_store(load_settings())), "exists", broken)
+
+
+def _make_due(db_session, job):
+    from app.models.base import utcnow
+
+    db_session.expire_all()
+    job.available_at = utcnow()
+    db_session.commit()
+
+
+def test_a_storage_error_during_deletion_is_retried(
+    session_factory, db_session, client, auth_headers, storage_dir, monkeypatch
+):
+    user = _owner_session_user(db_session)
+    doc = _make_document_with_regions(db_session, owner_user_id=user.id)
+    client.delete(f"/api/v1/documents/{doc.id}", headers=auth_headers)
+
+    with monkeypatch.context() as patch:
+        _break_storage(patch)
+        with pytest.raises(Exception, match="stored artifact"):
+            job_service.run_once(session_factory)
+    job = _purge_job(db_session)
+    _make_due(db_session, job)
+    assert job.status == JobStatus.pending.value
+    status = client.get(f"/api/v1/documents/{doc.id}/processing", headers=auth_headers)
+    assert status.json()["retry_available"] is False
+
+    job_service.run_once(session_factory)
+    db_session.expire_all()
+    assert doc.processing_state == S.deleted.value
+
+
+def test_deletion_can_be_requested_again_after_it_gave_up(
+    session_factory, db_session, client, auth_headers, storage_dir, monkeypatch
+):
+    user = _owner_session_user(db_session)
+    doc = _make_document_with_regions(db_session, owner_user_id=user.id)
+    client.delete(f"/api/v1/documents/{doc.id}", headers=auth_headers)
+    first = _purge_job(db_session)
+    first.status = JobStatus.dead.value
+    db_session.commit()
+
+    status = client.get(f"/api/v1/documents/{doc.id}/processing", headers=auth_headers)
+    assert status.status_code == 200, status.text
+    assert status.json()["retry_available"] is True
+
+    again = client.delete(f"/api/v1/documents/{doc.id}", headers=auth_headers)
+    assert again.status_code == 202, again.text
+    assert again.json()["last_job_id"] != first.id
+    assert again.json()["retry_available"] is False
+
+    job_service.run_once(session_factory)
+    db_session.expire_all()
+    assert doc.processing_state == S.deleted.value

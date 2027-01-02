@@ -162,9 +162,10 @@ Concurrency guidance:
 - **Worker concurrency:** one job at a time per worker process. Scale with
   replicas (`--scale worker=N`) rather than threads. Keep total
   `workers × DB_POOL_SIZE` within PostgreSQL's connection budget.
-- **Lease/poll:** `JOB_LEASE_SECONDS` (default 300) must comfortably exceed the
-  longest job; `JOB_POLL_INTERVAL_SECONDS` (default 1.0) trades latency for
-  database load.
+- **Lease/poll:** `JOB_LEASE_SECONDS` (default 300) is how long a crashed worker's
+  job waits before another worker takes it. Running jobs renew their lease, so
+  it does not need to exceed the longest job. `JOB_POLL_INTERVAL_SECONDS`
+  (default 1.0) trades latency for database load.
 
 Multi-host deployment requires shared S3-compatible storage; the default local
 volume is only shared within a single host.

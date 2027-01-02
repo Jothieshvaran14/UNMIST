@@ -345,7 +345,13 @@ export function DocumentDetailPage() {
   /** Preparation or recognition is already running — no second submission. */
   const ocrInFlight =
     state === "queued" || state === "preprocessing" || state === "ocr_processing";
-  const deletionPending = state === "deletion_pending" || deletionPhase === "scheduled";
+  /** The server gave up on the cleanup; requesting deletion again restarts it. */
+  const deletionStalled =
+    state === "deletion_pending" &&
+    processing.data?.processing_state === "deletion_pending" &&
+    processing.data.retry_available;
+  const deletionPending =
+    !deletionStalled && (state === "deletion_pending" || deletionPhase === "scheduled");
 
   async function startOcr() {
     // Guard first: never fire a second request while one is in flight.
@@ -561,7 +567,16 @@ export function DocumentDetailPage() {
         </div>
       )}
 
-      {deletionPhase === "scheduled" && (
+      {deletionStalled && (
+        <div style={{ marginBottom: "var(--space-4)" }}>
+          <Alert tone="danger" title="Deletion did not finish">
+            The server could not remove the stored files and stopped trying. Choose Delete to
+            try again.
+          </Alert>
+        </div>
+      )}
+
+      {deletionPhase === "scheduled" && !deletionStalled && (
         <div style={{ marginBottom: "var(--space-4)" }}>
           <Alert tone="warning" title="Deletion in progress">
             The server accepted the deletion and stopped scheduling new work for this

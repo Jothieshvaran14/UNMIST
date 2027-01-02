@@ -192,16 +192,21 @@ def run_graph_build(
     extractor: ConceptExtractor,
     created_by: Optional[str] = None,
     trigger: str = "manual",
+    build: Optional[GraphBuild] = None,
 ) -> GraphBuild:
-    build = GraphBuild(
-        topic_id=topic.id,
-        status=GraphBuildStatus.running.value,
-        trigger=trigger,
-        created_by=created_by,
-        started_at=datetime.now(timezone.utc),
-    )
-    session.add(build)
-    session.flush()
+    """Build and publish a topic's graph, recording the outcome on ``build``.
+
+    Without ``build`` a new row is created. The publish is all or nothing: a
+    failure rolls it back before the build is marked failed.
+    """
+    if build is None:
+        build = GraphBuild(topic_id=topic.id, trigger=trigger, created_by=created_by)
+        session.add(build)
+    build.status = GraphBuildStatus.running.value
+    build.started_at = datetime.now(timezone.utc)
+    build.finished_at = None
+    build.error = None
+    session.commit()
 
     try:
         passages = _load_passages(session, topic.id)
@@ -222,10 +227,11 @@ def run_graph_build(
 
         _publish(session, topic, build, result, report)
         build.status = GraphBuildStatus.succeeded.value
-        build.error = None
+        build.finished_at = datetime.now(timezone.utc)
         session.commit()
         return build
     except Exception as exc:
+        session.rollback()
         build.status = GraphBuildStatus.failed.value
         build.error = str(exc)[:2000]
         build.finished_at = datetime.now(timezone.utc)
@@ -235,9 +241,6 @@ def run_graph_build(
                 str(exc), code="graph_validation_failed", details=exc.report.to_dict()
             ) from exc
         raise
-    finally:
-        build.finished_at = datetime.now(timezone.utc)
-        session.flush()
 
 
 class _GraphValidationError(Exception):
