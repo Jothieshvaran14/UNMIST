@@ -7,7 +7,7 @@ name = "unmist"
 version = "0.1.0"
 description = "Unmist - evidence-based knowledge intelligence platform"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 authors = [{ name = "Unmist Contributors" }]
 dependencies = [
     "fastapi==0.144.0",
@@ -30,7 +30,7 @@ dependencies = [
     "python-dateutil==2.9.0",
     "pytz==2025.2",
     # Pillow is used for image *validation* (dimensions, integrity) at upload time.
-    "Pillow==10.4.0",
+    "Pillow==13.1.0",
     # S3-compatible object storage; imported only when STORAGE_BACKEND=s3.
     "boto3==1.43.126",
 ]
@@ -64,8 +64,9 @@ pdf = [
 # terms were NOT re-verified in this checkpoint (host unreachable) — confirm
 # training-data terms before any commercial deployment decision.
 #
-# Versions are pinned to those verified in the target environment (Python
-# 3.10, CPU-only torch 2.3.1, transformers 4.57.3).
+# Versions are pinned to a set that works together: torch 2.3.1, transformers
+# 4.57.3, and the base Pillow on Python 3.12. torch 2.3.1 has no Python 3.13
+# build, so a newer Python needs a newer torch and torchvision too.
 ocr = [
     "torch==2.3.1+cpu",
     # transformers pulls torchvision for vision encoders (TrOCR included). It
@@ -94,13 +95,13 @@ markers = [
 
 [tool.ruff]
 line-length = 100
-target-version = "py310"
+target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S"]
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.12"
 warn_unused_ignores = true
 warn_redundant_casts = true
 ignore_missing_imports = true

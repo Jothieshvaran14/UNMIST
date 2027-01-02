@@ -7,7 +7,7 @@
 # OCR (torch + transformers) is opt-in because it is hundreds of megabytes:
 #   docker build -f docker/backend.Dockerfile --build-arg INSTALL_OCR=true -t unmist-backend .
 
-FROM python:3.10-slim AS builder
+FROM python:3.12-slim AS builder
 
 ARG INSTALL_OCR=false
 ENV PIP_NO_CACHE_DIR=1 \
@@ -31,7 +31,7 @@ RUN if [ "$INSTALL_OCR" = "true" ]; then \
     fi
 
 
-FROM python:3.10-slim AS runtime
+FROM python:3.12-slim AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
