@@ -37,7 +37,7 @@ def _png(width=100, height=60, color=(200, 30, 30), exif_orientation=None) -> by
 
 
 def _pdf(pages=2) -> bytes:
-    from PyPDF2 import PdfWriter
+    from pypdf import PdfWriter
 
     w = PdfWriter()
     for _ in range(pages):

@@ -73,11 +73,16 @@ def _extract_html(content: bytes, charset: str) -> str:
 def _extract_pdf(content: bytes) -> str:
     import io
 
-    from PyPDF2 import PdfReader
+    from pypdf import PdfReader
 
-    reader = PdfReader(io.BytesIO(content))
+    try:
+        source_pages = list(PdfReader(io.BytesIO(content)).pages)
+    except Exception as exc:  # noqa: BLE001 - any parser failure means unreadable
+        raise UpstreamError(
+            "The retrieved PDF could not be read", code="unreadable_pdf"
+        ) from exc
     pages: list[str] = []
-    for page in reader.pages:
+    for page in source_pages:
         try:
             pages.append(page.extract_text() or "")
         except Exception:  # pragma: no cover - malformed PDF

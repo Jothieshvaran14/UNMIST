@@ -34,7 +34,7 @@ def _png_bytes(width: int = 20, height: int = 20) -> bytes:
 
 
 def _pdf_bytes(pages: int = 2) -> bytes:
-    from PyPDF2 import PdfWriter
+    from pypdf import PdfWriter
 
     writer = PdfWriter()
     for _ in range(pages):
@@ -221,7 +221,7 @@ def test_upload_rejects_invalid_files(
 def test_upload_rejects_encrypted_pdf_with_clear_status(
     client, auth_headers, storage_dir
 ):
-    from PyPDF2 import PdfWriter
+    from pypdf import PdfWriter
 
     writer = PdfWriter()
     writer.add_blank_page(width=595, height=842)

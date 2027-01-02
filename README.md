@@ -124,7 +124,7 @@ code → test mapping: [`docs/requirements-traceability.md`](docs/requirements-t
 | Passwords | Argon2id via `argon2-cffi` |
 | Tokens | HS256 JWT (`python-jose`) + opaque rotating refresh tokens |
 | HTTP client | `httpx` (SSRF-guarded retrieval) |
-| Documents | Pillow (images), PyPDF2 (validation), optional `pypdfium2` (PDF rasterization) |
+| Documents | Pillow (images), pypdf (validation), optional `pypdfium2` (PDF rasterization) |
 | OCR (optional) | `torch` + `transformers` (TrOCR), CPU-capable |
 | Server | uvicorn |
 
@@ -535,8 +535,8 @@ Last verified runs on Python 3.12:
 
 | Target | Result |
 | --- | --- |
-| SQLite (default suite) | **464 passed, 16 skipped** |
-| PostgreSQL 16 (full suite, no S3 service) | **478 passed, 2 skipped** |
+| SQLite (default suite) | **468 passed, 16 skipped** |
+| PostgreSQL 16 (full suite, no S3 service) | **482 passed, 2 skipped** |
 | S3 adapter vs S3-compatible service | **18 passed** (opt-in) |
 
 The PostgreSQL-run skips are `test_documents_ocr_smoke.py`, an opt-in real-model
@@ -640,8 +640,8 @@ See [`docs/security.md`](docs/security.md) for the threat model and full detail.
   `AES256`/`aws:kms`, but no encryption guarantee is claimed unless the bucket
   or volume actually enforces it.
 - **Dependency advisories:** the frontend's production `npm audit` is clean. On
-  the backend, `pip-audit` still reports advisories for `lxml`, `python-dotenv`,
-  `PyPDF2`, and `python-jose` with its `ecdsa` dependency.
+  the backend, `pip-audit` still reports advisories for `python-jose` and its `ecdsa`
+  dependency, which have no fixed release.
 - **SAST and secret scanning run in CI.** Bandit gates on medium/high findings
   (the all-severity run is informational and prints the reviewed low-severity
   findings); gitleaks scans the full git history. The frontend job gates on

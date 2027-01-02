@@ -2,7 +2,7 @@
 
 Files are treated as hostile. Nothing here trusts the client-supplied
 ``Content-Type`` or the filename extension; the format is decided by the file's
-magic bytes, then the real parser (PyPDF2 / Pillow) must open the file without
+magic bytes, then the real parser (pypdf / Pillow) must open the file without
 error before it is accepted. Every limit is enforced *before* the bytes are
 persisted or handed to a model.
 
@@ -167,8 +167,7 @@ def validate_upload(
 def _validate_pdf(data: bytes, cfg: Settings) -> tuple[int, Optional[int], Optional[int]]:
     """Open the PDF with the real parser; reject malformed or encrypted files."""
     try:
-        from PyPDF2 import PdfReader
-        from PyPDF2.errors import PdfReadError
+        from pypdf import PdfReader
     except ImportError as exc:  # pragma: no cover - dependency is required
         raise ValidationError(
             "PDF validation is unavailable", code="validation_unavailable"
@@ -185,7 +184,7 @@ def _validate_pdf(data: bytes, cfg: Settings) -> tuple[int, Optional[int], Optio
         page_count = len(reader.pages)
     except ValidationError:
         raise
-    except (PdfReadError, ValueError, TypeError, KeyError, IndexError, RecursionError, EOFError):
+    except Exception:  # noqa: BLE001 - hostile files break the parser in any way
         raise ValidationError("PDF file is malformed", code="malformed_file") from None
 
     if page_count < 1:
