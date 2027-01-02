@@ -14,7 +14,12 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
 from ...models.knowledge import Concept, Topic
-from ...models.learning import AssessmentAttempt, Diagnosis, MasteryEstimate
+from ...models.learning import (
+    AssessmentAttempt,
+    Diagnosis,
+    MasteryEstimate,
+    MasteryState,
+)
 from ...models.retention import RetentionSchedule
 from ..knowledge.graph_service import visible_topic_ids
 
@@ -27,6 +32,8 @@ def build_profile(session: Session, *, learner_id: str, org_id: Optional[str]) -
             .where(
                 MasteryEstimate.learner_id == learner_id,
                 MasteryEstimate.org_id == org_id,
+                # Earlier diagnoses left estimates for concepts never assessed.
+                MasteryEstimate.evidence_count > 0,
             )
         ).all()
     )
@@ -44,7 +51,7 @@ def build_profile(session: Session, *, learner_id: str, org_id: Optional[str]) -
             "last_activity_at": estimate.last_activity_at,
         }
         mastery.append(entry)
-        if estimate.mastery_probability < 0.6:
+        if estimate.state == MasteryState.failing.value:
             gaps.append(entry)
 
     schedules = list(

@@ -57,7 +57,7 @@ several items there are load-bearing, not decoration.
 | Portfolios & public profiles | ✅ working | Curated items, public read-only endpoint |
 | Audit log | ✅ working | Append-only events with secret redaction |
 | Migrations | ✅ working | 8 chained revisions, single head `b5d2f8a91c47`, verified against SQLite and PostgreSQL |
-| Web frontend | ✅ working | React SPA with a dark evergreen design system; 66 Vitest component tests; see below |
+| Web frontend | ✅ working | React SPA with a dark evergreen design system; 68 Vitest component tests; see below |
 | Production containers | ✅ built + smoke-tested locally | Non-root API/worker and nginx SPA images; Compose stack with PostgreSQL, migrations, worker, private storage |
 | Deployment smoke test | ✅ locally verified | Disposable end-to-end flow; restart-in-flight and two-worker runs passed |
 | Overview dashboard | ✅ working | `GET /overview`; real owner/learner-scoped counts, provisional mastery distribution, persisted recent activity |
@@ -535,8 +535,8 @@ Last verified runs on Python 3.10:
 
 | Target | Result |
 | --- | --- |
-| SQLite (default suite) | **457 passed, 16 skipped** |
-| PostgreSQL 16 (full suite, no S3 service) | **471 passed, 2 skipped** |
+| SQLite (default suite) | **464 passed, 16 skipped** |
+| PostgreSQL 16 (full suite, no S3 service) | **478 passed, 2 skipped** |
 | S3 adapter vs S3-compatible service | **18 passed** (opt-in) |
 
 The PostgreSQL-run skips are `test_documents_ocr_smoke.py`, an opt-in real-model
@@ -569,7 +569,7 @@ CI (`.github/workflows/ci.yml`) runs on pushes to `main` and on pull requests:
 
 **Known testing gaps:**
 
-- **Frontend tests are component-level only.** 66 Vitest + Testing Library
+- **Frontend tests are component-level only.** 68 Vitest + Testing Library
   tests cover route protection, catalogue empty/error/retry, answer-key
   redaction, attempt submission and persisted results, document stage
   attribution, deletion honesty, segment review, question/rubric authoring and
@@ -682,7 +682,7 @@ These are real and deliberately visible:
     deployed to a real environment; there is no automated backup, TLS edge, or
     autoscaling. Local object storage is not shared across hosts (use
     S3-compatible storage for multi-host).
-12. **Frontend tests are component-level only** — 66 Vitest tests cover the main
+12. **Frontend tests are component-level only** — 68 Vitest tests cover the main
     UI state paths with a mocked API client; there is no browser end-to-end
     suite in CI.
 13. **Live recognition in this environment was exercised with the sanctioned

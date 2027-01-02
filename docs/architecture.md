@@ -63,8 +63,10 @@ questions/rubrics ──▶ checks.py ──▶ grading.py ──▶ mastery.py 
   parameters (marked `provisional-v1`). With too little evidence it reports
   `insufficient_evidence` instead of a confident probability.
 - **Diagnosis** builds competing hypotheses from published graph prerequisites
-  and picks the next question by an information-gain heuristic. It never
-  invents a prerequisite that is not in the graph.
+  and picks the next question by an information-gain heuristic, only among
+  unanswered, gradable questions linked to a prerequisite still in doubt. It
+  names a gap only after at least two answers, and never invents a prerequisite
+  that is not in the graph.
 
 ### Jobs & workers
 

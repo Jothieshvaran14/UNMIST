@@ -471,8 +471,8 @@ check and the production `npm audit` gate are clean.
 | Questions linked to a concept, so attempts update mastery and schedule reviews | ✅ | `concept_id` on questions, picker in the question editor; `test_mastery_tracking.py` |
 | Mastery state thresholds (insufficient/learning/demonstrated) | ✅ | `test_mastery.py` |
 | Prerequisite-gap diagnosis (competing hypotheses) | ✅ | `test_diagnosis.py` |
-| Information-gain question selection | ✅ | `test_diagnosis.py` |
-| `insufficient_evidence` when graph/question missing | ✅ | `test_diagnosis.py` |
+| Information-gain question selection, limited to questions about the prerequisite | ✅ | `test_diagnosis.py` |
+| `insufficient_evidence` when the graph or the answers are missing; no gap is named without evidence | ✅ | `test_diagnosis.py` |
 | Diagnosis does not invent missing prerequisites | ✅ | `test_diagnosis.py` |
 
 ## 8. Retention & portfolio

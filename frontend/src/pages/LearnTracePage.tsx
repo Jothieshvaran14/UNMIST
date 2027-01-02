@@ -17,6 +17,7 @@
  */
 
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { Activity, ArrowRight, Search, Stethoscope } from "lucide-react";
 import { useAsyncData } from "@/hooks/useAsyncData";
 import {
@@ -45,6 +46,7 @@ function formatDate(value: string | null): string {
 
 const STATUS_TONES: Record<string, "success" | "warning" | "info" | "neutral" | "danger"> = {
   insufficient_evidence: "warning",
+  awaiting_response: "info",
   completed: "success",
   pending: "info",
   running: "info",
@@ -142,8 +144,8 @@ export function LearnTracePage() {
                     <span className="seg-item__head">
                       <span className="seg-item__label">{entry.canonical_name}</span>
                       {gaps.has(entry.concept_id) && (
-                        <Badge tone="warning" title="Server flag: provisional mastery below the profile threshold">
-                          low evidence
+                        <Badge tone="warning" title="Server flag: several answers point to low mastery">
+                          likely gap
                         </Badge>
                       )}
                     </span>
@@ -208,8 +210,8 @@ export function LearnTracePage() {
 
                   {diagnosis.status === "insufficient_evidence" && (
                     <Alert tone="warning" title="Insufficient evidence — no gap asserted">
-                      The service found no prerequisite link it could reason about with the
-                      evidence on record. Nothing is inferred here.
+                      The evidence on record does not support naming a gap. The conclusion below says
+                      what is missing.
                     </Alert>
                   )}
 
@@ -272,10 +274,9 @@ export function LearnTracePage() {
                   )}
 
                   {diagnosis.selected_question_id && (
-                    <div className="text-xs text-muted">
-                      Suggested next probe: an unattempted question on this topic is recorded as{" "}
-                      <span className="mono">{diagnosis.selected_question_id.slice(0, 8)}</span>.
-                    </div>
+                    <Link to={`/questions/${diagnosis.selected_question_id}`}>
+                      Answer the next question
+                    </Link>
                   )}
                 </div>
               )}
