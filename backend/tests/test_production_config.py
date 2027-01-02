@@ -7,8 +7,12 @@ trusted hosts, weak secrets, and incomplete S3 configuration all fail loudly.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from app.config import ConfigurationError, load_settings
+
+REPO = Path(__file__).resolve().parents[2]
 
 PRODUCTION_ENV = {
     "ENVIRONMENT": "production",
@@ -117,6 +121,41 @@ def test_production_rejects_debug(production_env):
 def test_production_rejects_short_secret(production_env):
     production_env.setenv("SECRET_KEY", "short")
     with pytest.raises(ConfigurationError, match="at least 32 characters"):
+        load_settings()
+
+
+def _template_secret(name: str) -> str:
+    lines = (REPO / name).read_text(encoding="utf-8").splitlines()
+    return next(line for line in lines if line.startswith("SECRET_KEY=")).split("=", 1)[1]
+
+
+@pytest.mark.parametrize("template", [".env.example", ".env.production.example"])
+def test_production_rejects_the_secret_shipped_in_a_template(production_env, template):
+    """The repository is public, so a template value is a known signing key."""
+    production_env.setenv("SECRET_KEY", _template_secret(template))
+    with pytest.raises(ConfigurationError, match="long random value"):
+        load_settings()
+
+
+def test_production_rejects_the_development_fallback_secret(production_env):
+    production_env.setenv("ENVIRONMENT", "development")
+    production_env.delenv("SECRET_KEY")
+    fallback = load_settings().secret_key
+
+    production_env.setenv("ENVIRONMENT", "production")
+    production_env.setenv("SECRET_KEY", fallback)
+    with pytest.raises(ConfigurationError, match="long random value"):
+        load_settings()
+
+
+def test_code_execution_is_off_by_default(production_env):
+    production_env.delenv("CODE_EXECUTION_ENABLED", raising=False)
+    assert load_settings().code_execution_enabled is False
+
+
+def test_production_refuses_code_execution(production_env):
+    production_env.setenv("CODE_EXECUTION_ENABLED", "true")
+    with pytest.raises(ConfigurationError, match="CODE_EXECUTION_ENABLED"):
         load_settings()
 
 

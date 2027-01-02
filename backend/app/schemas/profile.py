@@ -36,11 +36,16 @@ class PortfolioUpdateRequest(BaseModel):
 
 
 class PortfolioItemCreateRequest(BaseModel):
+    """An entry a learner adds about themselves.
+
+    There is no ``is_self_reported`` field: whatever arrives through this
+    request is self-reported by definition, and the server records it as such.
+    """
+
     item_type: str = Field(pattern="^(concept|skill|project|assessment|certificate)$")
     title: str = Field(min_length=1, max_length=300)
     concept_id: Optional[str] = None
     evidence_summary: Optional[str] = None
-    is_self_reported: bool = False
     visibility: str = Field(default="private", pattern="^(private|public)$")
     score: Optional[float] = None
     max_score: Optional[float] = None

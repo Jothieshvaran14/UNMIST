@@ -22,6 +22,7 @@ from ...security.dependencies import get_current_user
 from ...security.passwords import hash_password, verify_password
 from ...services.audit import record_audit
 from ...services.auth import (
+    RefreshTokenReuseError,
     authenticate,
     issue_token_pair,
     register_user,
@@ -66,12 +67,17 @@ def login(payload: LoginRequest, request: Request, session: Session = Depends(ge
 
 @router.post("/refresh", response_model=TokenResponse)
 def refresh(payload: RefreshRequest, request: Request, session: Session = Depends(get_db)):
-    pair = rotate_refresh_token(
-        session,
-        raw_token=payload.refresh_token,
-        user_agent=request.headers.get("user-agent"),
-        ip_address=request.client.host if request.client else None,
-    )
+    try:
+        pair = rotate_refresh_token(
+            session,
+            raw_token=payload.refresh_token,
+            user_agent=request.headers.get("user-agent"),
+            ip_address=request.client.host if request.client else None,
+        )
+    except RefreshTokenReuseError:
+        # Keep the revocation and audit event even though the request fails.
+        session.commit()
+        raise
     session.commit()
     return pair
 

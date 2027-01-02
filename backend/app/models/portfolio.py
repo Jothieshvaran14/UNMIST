@@ -40,7 +40,9 @@ class PortfolioItem(IdMixin, TimestampMixin, Base):
     item_type: Mapped[str] = mapped_column(String(40), default="concept", nullable=False)
     title: Mapped[str] = mapped_column(String(300), nullable=False)
     evidence_summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    is_self_reported: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # False publishes the item as assessed evidence, so only server code that has
+    # verified a graded attempt may set it.
+    is_self_reported: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     visibility: Mapped[str] = mapped_column(String(20), default="private", nullable=False)
     score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     max_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)

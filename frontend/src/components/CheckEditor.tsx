@@ -285,7 +285,11 @@ export function CheckEditor({
 
           {draft.kind === "code" && (
             <div className="stack gap-3">
-              <Field label="Code to execute" htmlFor={`check-code-${index}`}>
+              <Field
+                label="Code to execute"
+                htmlFor={`check-code-${index}`}
+                hint="Servers do not run code by default. The criterion then goes to human review."
+              >
                 <textarea
                   id={`check-code-${index}`}
                   className="input mono"

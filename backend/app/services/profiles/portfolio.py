@@ -63,7 +63,7 @@ def add_item(
     title: str,
     concept_id: Optional[str] = None,
     evidence_summary: Optional[str] = None,
-    is_self_reported: bool = False,
+    is_self_reported: bool = True,
     visibility: str = "private",
     score: Optional[float] = None,
     max_score: Optional[float] = None,

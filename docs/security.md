@@ -32,8 +32,11 @@ Implemented in `security/passwords.py`, `security/tokens.py`,
 - **Refresh tokens** are opaque, high-entropy values. **Only their SHA-256
   hash is stored**, so a DB leak does not expose usable tokens.
 - **Refresh rotation**: each use issues a new refresh token and revokes the old
-  one. Reuse of an already-rotated token is treated as theft and revokes the
-  family.
+  one. Reuse of an already-rotated token is treated as theft: every token
+  descended from it is revoked and an `auth.refresh.reuse_detected` audit event
+  is stored. Other sessions of the same user are unaffected. Rows are locked, so
+  concurrent uses of one token cannot both succeed. A token revoked by logout is
+  rejected without triggering this.
 
 ### Limitations
 
@@ -51,8 +54,19 @@ Implemented in `security/passwords.py`, `security/tokens.py`,
 Implemented in `security/dependencies.py`, `security/rbac.py`,
 `services/orgs.py`:
 
-- Roles: **owner / admin / member**, resolved **server-side** on every
-  org-scoped route via an `OrgRole` dependency.
+- Roles: **owner / admin / faculty / member / student**, resolved
+  **server-side** on every org-scoped route via an `OrgRole` dependency.
+- **Nobody acts above their own rank.** Adding, changing or removing a member
+  requires a role at least as high as both the member's current role and the new
+  one, so an admin cannot create, demote or remove an owner.
+- **Reading and changing a topic are separate rules.** Members may read an
+  organization topic; ingesting sources, building or rolling back its graph, and
+  authoring questions require `faculty` or higher.
+- **A caller-supplied `org_id` is never trusted.** On attempts, diagnoses,
+  questions and rubrics it must be the topic's organization or, for a personal
+  topic, one the caller belongs to.
+- **Diagnosis follows topic visibility**, because its result names the topic's
+  concepts and one of its questions.
 - Resource access is always scoped by the caller's tenant; IDs alone never grant
   access.
 
@@ -338,22 +352,33 @@ operator-supplied controls. A cloud deployment has not been performed or
 verified. See [`deployment.md`](deployment.md) and
 [`production-checklist.md`](production-checklist.md).
 
-## Code sandbox
+## Code execution and author-supplied patterns
 
-Implemented in `services/learning/sandbox.py`:
+**Submitted code does not run by default.** `services/learning/sandbox.py`
+refuses to start a process unless `CODE_EXECUTION_ENABLED=true`, and
+`config.py` refuses that setting in production. A `code` criterion is sent to
+human review instead of being graded automatically.
 
-- Submissions run in a **separate subprocess** with a stripped environment,
-  a wall-clock timeout, and a static deny-list of dangerous imports
-  (`os`, `subprocess`, `socket`, `ctypes`, etc.).
+The reason is that the sandbox is not an isolation boundary. It is a subprocess
+with resource limits and a construct deny-list, running as the API's own user:
+submitted code can read the API's environment, including `SECRET_KEY` and
+`DATABASE_URL`, and the deny-list is easy to bypass. Any registered user can
+author a rubric on a personal topic, so enabling it gives every user code
+execution on the host. Use it only for local development with trusted code.
+Offering it in production needs a container or gVisor/Firecracker-style sandbox
+with its own user, no network, and none of the API's secrets. Not implemented
+here.
 
-### Limitations — read before trusting this
+**Regex checks are time-limited** (`services/learning/safe_regex.py`). Python's
+`re` cannot be interrupted and blocks the whole process while it matches, so
+patterns run in a short-lived child process limited to one second of CPU time. A
+pattern that exceeds it is sent to human review.
 
-- **This is a baseline, not a hardened multi-tenant isolation boundary.** It is
-  a subprocess with an import deny-list, **not** a container, gVisor, Firecracker,
-  or seccomp jail. Determined code can escape an import deny-list (e.g. via
-  `__import__`, `importlib`, or built-in object traversal).
-- **Do not run untrusted third-party code in production on this sandbox.** For
-  that, integrate a real isolation boundary. Not implemented here.
+## Public portfolio claims
+
+Entries a learner adds are always stored and published as self-reported; the API
+has no way to mark one as assessed. Revision `a8c4e1f70b36` relabels entries
+created before this rule. No code path creates assessed entries yet.
 
 ## Dependency & supply-chain posture
 
@@ -379,11 +404,11 @@ Implemented in `services/learning/sandbox.py`:
 
 | Gap | Risk | Recommendation |
 | --- | --- | --- |
-| No rate limiting / lockout | Brute force, credential stuffing | Add at proxy + app layer |
+| No rate limiting / lockout | Brute force, credential stuffing, repeated expensive requests | Add at proxy + app layer |
 | No MFA | Account takeover | Add TOTP/WebAuthn |
 | No access-token denylist | Stolen access token valid until expiry | Keep TTL short; add denylist if needed |
 | HS256 shared secret | Secret sprawl | Migrate to RS256/ES256 |
-| Sandbox not hardened | Code escape | Use container/VM isolation for untrusted code |
+| No isolated code runner | `code` criteria need human review | Add container/VM isolation, then allow execution |
 | DNS rebinding not fully pinned | SSRF via rebind | Pin resolved IP per connection |
 | No encryption at rest in-app | Data exposure on disk/bucket leak | Use volume/bucket encryption; optionally set `STORAGE_S3_SERVER_SIDE_ENCRYPTION` |
 | No GDPR export/erasure | Compliance | Add subject-access/erasure endpoints |

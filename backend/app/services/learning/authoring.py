@@ -15,7 +15,7 @@ from typing import Optional
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
-from ...errors import AuthorizationError, ConflictError, NotFoundError, ValidationError
+from ...errors import ConflictError, NotFoundError, ValidationError
 from ...models.knowledge import LearningObjective, Topic
 from ...models.learning import Question, Rubric
 from ...models.org import OrgMembership
@@ -63,10 +63,13 @@ def next_rubric_version(session: Session, question_id: str) -> int:
     return int(current) + 1
 
 
-def _effective_org_id(topic: Topic, payload_org_id: Optional[str]) -> Optional[str]:
+def _effective_org_id(
+    session: Session, *, topic: Topic, payload_org_id: Optional[str], user
+) -> Optional[str]:
     """Reject cross-tenant writes, then return the audit tenant."""
-    if topic.org_id is not None and payload_org_id not in (None, topic.org_id):
-        raise AuthorizationError("Question topic belongs to a different organization")
+    progress_service.authorize_org_context(
+        session, topic=topic, org_id=payload_org_id, user=user
+    )
     return topic.org_id or payload_org_id
 
 
@@ -91,7 +94,9 @@ def create_question(
 
     topic = graph_service.get_topic(session, payload.topic_id)
     progress_service.authorize_topic_author(session, topic=topic, user=actor)
-    org_id = _effective_org_id(topic, payload.org_id)
+    org_id = _effective_org_id(
+        session, topic=topic, payload_org_id=payload.org_id, user=actor
+    )
 
     if payload.objective_id:
         objective = _load_objective(
@@ -150,7 +155,9 @@ def update_question(
         )
         question.topic_id = target_topic.id
 
-    org_id = _effective_org_id(target_topic, payload.org_id)
+    org_id = _effective_org_id(
+        session, topic=target_topic, payload_org_id=payload.org_id, user=actor
+    )
 
     if "objective_id" in fields:
         if payload.objective_id is None:
@@ -207,7 +214,9 @@ def create_rubric(
 
     topic = graph_service.get_topic(session, question.topic_id)
     progress_service.authorize_topic_author(session, topic=topic, user=actor)
-    org_id = _effective_org_id(topic, payload.org_id)
+    org_id = _effective_org_id(
+        session, topic=topic, payload_org_id=payload.org_id, user=actor
+    )
 
     version = next_rubric_version(session, question.id)
     rubric = Rubric(
@@ -244,7 +253,9 @@ def update_rubric(
         raise NotFoundError("Rubric not found")
     topic = graph_service.get_topic(session, question.topic_id)
     progress_service.authorize_topic_author(session, topic=topic, user=actor)
-    org_id = _effective_org_id(topic, payload.org_id)
+    org_id = _effective_org_id(
+        session, topic=topic, payload_org_id=payload.org_id, user=actor
+    )
 
     if payload.expected_version != rubric.version:
         raise ConflictError(

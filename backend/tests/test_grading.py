@@ -2,9 +2,22 @@
 
 from __future__ import annotations
 
+import time
+
+import pytest
+from app.config import reset_settings_for_tests
 from app.models.learning import AssessmentAttempt, CriterionResult, Question, Rubric
 from app.services.learning import checks as checks_service
 from app.services.learning import grading, sandbox
+
+
+@pytest.fixture()
+def code_execution(monkeypatch):
+    """Opt in to the code sandbox, which is disabled by default."""
+    monkeypatch.setenv("CODE_EXECUTION_ENABLED", "true")
+    reset_settings_for_tests()
+    yield
+    reset_settings_for_tests()
 
 
 def _question(session, prompt="What is 2+2?"):
@@ -64,7 +77,42 @@ def test_regex_check():
     ).passed
 
 
-def test_code_check_executes_sandbox():
+def test_regex_check_cites_the_matched_text():
+    result = checks_service.run_check(
+        "first line\nx = 42", {"kind": "regex", "pattern": r"^x = \d+$"}
+    )
+    assert result.passed
+    assert result.evidence == {"start": 11, "end": 17, "text": "x = 42"}
+
+
+def test_regex_check_gives_up_on_catastrophic_backtracking():
+    """One author-supplied pattern must not be able to stall the API."""
+    started = time.monotonic()
+    result = checks_service.run_check(
+        "a" * 40 + "!", {"kind": "regex", "pattern": r"^(a+)+$"}
+    )
+    assert time.monotonic() - started < 5
+    assert not result.passed
+    assert result.requires_review
+
+
+def test_regex_check_with_an_unusable_pattern_requires_review():
+    for pattern in ("(", 5, ["a"]):
+        result = checks_service.run_check("a", {"kind": "regex", "pattern": pattern})
+        assert not result.passed
+        assert result.requires_review
+
+
+def test_code_check_goes_to_human_review_when_execution_is_disabled():
+    result = checks_service.run_check(
+        "", {"kind": "code", "code": "print(42)", "expected_stdout": "42"}
+    )
+    assert not result.passed
+    assert result.requires_review
+    assert "disabled" in result.detail
+
+
+def test_code_check_executes_sandbox(code_execution):
     result = checks_service.run_check(
         "", {"kind": "code", "code": "print(6 * 7)", "expected_stdout": "42"}
     )
@@ -72,14 +120,15 @@ def test_code_check_executes_sandbox():
     assert result.evidence.get("stdout", "").strip() == "42"
 
 
-def test_code_check_detects_failure():
+def test_code_check_detects_failure(code_execution):
     result = checks_service.run_check("", {"kind": "code", "code": "print(1/0)"})
     assert not result.passed
 
 
-def test_sandbox_rejects_dangerous_construct():
+def test_sandbox_rejects_dangerous_construct(code_execution):
     result = sandbox.run_python("import os\nos.system('echo hi')")
     assert result.rejected
+    assert "os.system" in result.rejection_reason
 
 
 def test_prose_evidence_requires_review():

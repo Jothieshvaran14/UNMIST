@@ -38,7 +38,7 @@ gap matrix lives in [`phase-e-audit.md`](phase-e-audit.md).
 | Argon2id password hashing | ✅ | `security/passwords.py`, `test_auth.py` |
 | Access token (HS256 JWT, short TTL) | ✅ | `security/tokens.py` |
 | Opaque rotating refresh tokens (hashed at rest) | ✅ | `test_auth.py` |
-| Refresh rotation + reuse detection | ✅ | `test_auth.py` |
+| Refresh rotation; reuse revokes the token family | ✅ | `test_auth.py`, `test_security_regressions.py` |
 | Logout (refresh revocation) | ✅ | `test_auth.py` |
 
 ## 2. Organizations & authorization
@@ -461,7 +461,7 @@ check and the production `npm audit` gate are clean.
 | Attempt history for the signed-in learner only | ✅ | `GET /assessments`; `test_knowledge_assessment_journey.py` |
 | Attempt result survives refresh and re-login | ✅ | persisted `GET /assessments/{id}`; live browser run |
 | Knowledge-to-assessment UI (browse → rubric → submit → results) | ✅ | `/questions`, `/questions/:id`, `/knowledge/:id`; live browser run |
-| Code sandbox | ⚠️ baseline | Subprocess isolation, time limit, dangerous-import rejection; **not** a hardened multi-tenant sandbox |
+| Code sandbox | ⚠️ off by default | Development only and refused in production; `code` criteria go to human review instead. Subprocess, time limit and construct deny-list are **not** an isolation boundary |
 
 ## 7. Mastery & diagnosis (LearnTrace)
 
@@ -491,7 +491,7 @@ check and the production `npm audit` gate are clean.
 | Health endpoint | ✅ | health API |
 | Structured JSON logging + correlation IDs | ✅ | `logging.py` |
 | Audit events with redaction | ✅ | `services/audit.py` |
-| Alembic migrations (6 chained revisions, single head `f3a9c1d7e2b4`, 34 tables) | ✅ | verified vs SQLite and PostgreSQL via `scripts/verify_migration.py`; upgrade → downgrade → re-upgrade all clean on SQLite; fresh upgrade from empty on PostgreSQL |
+| Alembic migrations (7 chained revisions, single head `a8c4e1f70b36`, 34 tables) | ✅ | verified vs SQLite and PostgreSQL via `scripts/verify_migration.py`; upgrade → downgrade → re-upgrade all clean on SQLite; fresh upgrade from empty on PostgreSQL |
 | CI: lint (flake8), import order (isort), types (mypy), migration verify, tests, SAST (bandit medium+ gate), `pip-audit` (informational) | ✅ | `.github/workflows/ci.yml`, job `checks` |
 | CI: full-history secret scan (gitleaks) | ✅ | `.github/workflows/ci.yml`, job `security`; one audited test-only false positive in `.gitleaksignore` |
 | CI: frontend typecheck, unit/component tests (Vitest), production build, `npm audit` prod gate + full audit (informational) | ✅ | `.github/workflows/ci.yml`, job `frontend`; 58 tests in 14 files |
@@ -585,8 +585,8 @@ deployment smoke test.
   (gating production `npm audit --omit=dev --audit-level=high`, informational
   full `npm audit`, informational `pip-audit`). Fuzzing and license-policy
   gates are still not configured.
-- **Hardened code sandbox.** The sandbox is a subprocess baseline with time and
-  import controls. It is **not** reviewed as a multi-tenant isolation boundary.
+- **Isolated code execution.** The sandbox is not an isolation boundary, so it is
+  off by default and refused in production; `code` criteria go to human review.
 - **Calibrated mastery.** BKT parameters are fixed defaults, explicitly marked
   `provisional-v1`. They are not calibrated to any population.
 - **Email delivery / managed cloud deployment.** Storage supports a private local

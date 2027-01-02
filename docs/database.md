@@ -70,7 +70,7 @@ against an unintended database.
 
 Alembic is the only schema-change mechanism. Current state:
 
-- **6 chained revisions**, single head `f3a9c1d7e2b4`.
+- **7 chained revisions**, single head `a8c4e1f70b36`.
 - **34 application tables** (35 including `alembic_version`).
 - Fresh upgrade from an empty PostgreSQL database succeeds.
 
@@ -127,13 +127,13 @@ What was actually run (local, not cloud-deployed):
 
 | Check | Result |
 | --- | --- |
-| Fresh PostgreSQL 16 database, full Alembic chain from empty | Passed; head `f3a9c1d7e2b4` |
+| Fresh PostgreSQL 16 database, full Alembic chain from empty | Passed; head `a8c4e1f70b36` |
 | `verify_migration.py` against PostgreSQL | 35 tables (incl. `alembic_version`), all model columns present |
-| Full backend suite against PostgreSQL 16 | **387 passed, 1 skipped** (opt-in real-model OCR smoke) |
-| Full backend suite against SQLite | **378 passed, 10 skipped** (PostgreSQL-specific and S3-service tests) |
-| PostgreSQL-specific regression tests | 8 passed (JSON, timezone-aware timestamps, FK cascade, unique idempotency, `SKIP LOCKED` claiming, lease reclaim, rollback) |
+| Full backend suite against PostgreSQL 16 | **430 passed, 2 skipped** (opt-in real-model OCR smoke, S3-service test) |
+| Full backend suite against SQLite | **420 passed, 12 skipped** (PostgreSQL-specific and S3-service tests) |
+| PostgreSQL-specific regression tests | 10 passed (JSON, timezone-aware timestamps, FK cascade, unique idempotency, `SKIP LOCKED` claiming, lease reclaim, rollback, concurrent refresh-token rotation and reuse) |
 
-The 10 SQLite skips are expected: they require a real PostgreSQL or
+The 12 SQLite skips are expected: they require a real PostgreSQL or
 S3-compatible service and are opt-in by environment variable.
 
 CI now includes a `postgres` job that starts PostgreSQL 16, applies migrations,

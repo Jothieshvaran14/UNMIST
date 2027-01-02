@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from ...db import get_db
 from ...errors import ConflictError, NotFoundError, ValidationError
-from ...models.knowledge import Topic
+from ...models.knowledge import Concept, Topic
 from ...models.learning import (
     AssessmentAttempt,
     CriterionResult,
@@ -435,7 +435,13 @@ def create_attempt(
     actor: User = Depends(get_current_user),
     session: Session = Depends(get_db),
 ):
-    _load_authorized_question(session, payload.question_id, actor)
+    question = _load_authorized_question(session, payload.question_id, actor)
+    progress_service.authorize_org_context(
+        session,
+        topic=graph_service.get_topic(session, question.topic_id),
+        org_id=payload.org_id,
+        user=actor,
+    )
     attempt = grading_service.create_attempt(
         session,
         question_id=payload.question_id,
@@ -568,6 +574,16 @@ def create_diagnosis(
     actor: User = Depends(get_current_user),
     session: Session = Depends(get_db),
 ):
+    concept = session.get(Concept, payload.concept_id)
+    if concept is None:
+        raise NotFoundError("Concept not found")
+    # A diagnosis names the topic's concepts and one of its questions, so it is
+    # only available to someone who may read that topic.
+    topic = graph_service.get_topic(session, concept.topic_id)
+    graph_service.authorize_topic_access(session, topic=topic, user=actor)
+    progress_service.authorize_org_context(
+        session, topic=topic, org_id=payload.org_id, user=actor
+    )
     diagnosis = diagnosis_service.diagnose(
         session,
         learner_id=actor.id,

@@ -37,12 +37,31 @@ def is_topic_author(session: Session, *, topic: Topic, user) -> bool:
 
 
 def authorize_topic_author(session: Session, *, topic: Topic, user) -> None:
-    """Raise 403 unless ``user`` may author/review assessments for ``topic``."""
+    """Raise 403 unless ``user`` may change ``topic`` or author its assessments."""
     if not is_topic_author(session, topic=topic, user=user):
         raise AuthorizationError(
-            "Authoring and reviewing assessments requires the 'faculty' role "
+            "Changing this topic or its assessments requires the 'faculty' role "
             "or higher in the topic's organization"
         )
+
+
+def authorize_org_context(
+    session: Session, *, topic: Topic, org_id: Optional[str], user
+) -> None:
+    """Check the organization a caller wants a record filed under.
+
+    ``org_id`` comes from the request and ends up on attempts, diagnoses and
+    audit events, so it must be the topic's organization or, for a personal
+    topic, one the caller belongs to.
+    """
+    if org_id is None:
+        return
+    if topic.org_id is not None:
+        if org_id != topic.org_id:
+            raise AuthorizationError("This topic belongs to a different organization")
+        return
+    if get_membership(session, user.id, org_id) is None:
+        raise AuthorizationError("You are not a member of this organization")
 
 
 def authorize_author(
