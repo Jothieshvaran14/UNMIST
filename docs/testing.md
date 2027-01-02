@@ -70,8 +70,8 @@ Last verified full runs on Python 3.12:
 
 | Target | Result |
 | --- | --- |
-| SQLite (default) | **468 passed, 16 skipped** |
-| PostgreSQL 16 (no S3 service) | **482 passed, 2 skipped** (opt-in real-model OCR smoke, S3-service test) |
+| SQLite (default) | **493 passed, 16 skipped** |
+| PostgreSQL 16 (no S3 service) | **507 passed, 2 skipped** (opt-in real-model OCR smoke, S3-service test) |
 | S3 adapter against an S3-compatible service | **18 passed** |
 
 The 12 SQLite skips are the 10 PostgreSQL-specific regression tests plus the two

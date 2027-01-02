@@ -12,12 +12,13 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
-from jose import JWTError, jwt
+import jwt
 
 from ..config import Settings, get_settings
 
 ACCESS_TOKEN_TYPE = "access"
 REFRESH_TOKEN_TYPE = "refresh"
+_ALGORITHM = "HS256"
 
 
 def hash_token(token: str) -> str:
@@ -26,6 +27,10 @@ def hash_token(token: str) -> str:
 
 def generate_refresh_token() -> str:
     return secrets.token_urlsafe(48)
+
+
+def _signing_key(settings: Settings) -> jwt.Key:
+    return jwt.Key.load(settings.secret_key, _ALGORITHM)
 
 
 def create_access_token(
@@ -53,7 +58,7 @@ def create_access_token(
         claims["role"] = role
     if extra_claims:
         claims.update(extra_claims)
-    return jwt.encode(claims, settings.secret_key, algorithm="HS256")
+    return jwt.encode(claims, _signing_key(settings), algorithm=_ALGORITHM)
 
 
 def decode_access_token(
@@ -67,11 +72,12 @@ def decode_access_token(
     try:
         claims = jwt.decode(
             token,
-            settings.secret_key,
-            algorithms=["HS256"],
+            _signing_key(settings),
+            algorithms=[_ALGORITHM],
             audience=settings.token_audience,
+            options={"require": ["exp", "aud", "sub"]},
         )
-    except JWTError as exc:
+    except jwt.PyJWTError as exc:
         raise TokenError("Invalid or expired access token") from exc
     if claims.get("typ") != ACCESS_TOKEN_TYPE:
         raise TokenError("Token is not an access token")
