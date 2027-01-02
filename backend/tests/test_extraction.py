@@ -50,3 +50,27 @@ def test_passage_splitting_deduplicates():
 
 def test_empty_text_produces_no_passages():
     assert split_passages("") == []
+
+
+def test_pdf_text_is_extracted():
+    # A minimal one-page document; the parser rebuilds the missing xref table.
+    stream = b"BT /F1 12 Tf 10 100 Td (Closures capture variables) Tj ET"
+    pdf = (
+        b"%PDF-1.4\n"
+        b"1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
+        b"2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+        b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 4 0 R"
+        b"/Resources<</Font<</F1 5 0 R>>>>>>endobj\n"
+        b"4 0 obj<</Length " + str(len(stream)).encode() + b">>stream\n"
+        + stream
+        + b"\nendstream endobj\n"
+        b"5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\n"
+        b"trailer<</Root 1 0 R/Size 6>>\nstartxref\n0\n%%EOF"
+    )
+    assert extract_text(pdf, "application/pdf") == "Closures capture variables"
+
+
+def test_an_unreadable_pdf_source_is_reported_as_such():
+    with pytest.raises(UpstreamError) as exc:
+        extract_text(b"%PDF-1.7\nnot really a pdf", "application/pdf")
+    assert exc.value.code == "unreadable_pdf"

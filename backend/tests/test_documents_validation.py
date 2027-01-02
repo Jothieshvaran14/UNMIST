@@ -1,13 +1,14 @@
 """Upload-validation and private-storage tests.
 
 Every fixture file here is a *real* file produced by a real writer (Pillow for
-images, PyPDF2 for PDFs), so the tests exercise genuine parser paths rather than
+images, pypdf for PDFs), so the tests exercise genuine parser paths rather than
 hand-crafted byte strings that only pretend to be valid.
 """
 
 from __future__ import annotations
 
 import io
+import re
 
 import pytest
 from app.config import load_settings
@@ -56,7 +57,7 @@ def make_tiff(width: int = 24, height: int = 16) -> bytes:
 
 
 def make_pdf(pages: int = 2) -> bytes:
-    from PyPDF2 import PdfWriter
+    from pypdf import PdfWriter
 
     writer = PdfWriter()
     for _ in range(pages):
@@ -68,7 +69,7 @@ def make_pdf(pages: int = 2) -> bytes:
 
 
 def make_encrypted_pdf() -> bytes:
-    from PyPDF2 import PdfWriter
+    from pypdf import PdfWriter
 
     writer = PdfWriter()
     writer.add_blank_page(width=595, height=842)
@@ -203,6 +204,27 @@ def test_validate_upload_rejects_malformed_pdf():
     corrupt = b"%PDF-1.7\n" + b"garbage not a real xref table" * 10
     with pytest.raises(ValidationError) as exc:
         validate_upload(corrupt, "corrupt.pdf")
+    assert exc.value.code == "malformed_file"
+
+
+def test_validate_upload_rejects_a_pdf_that_declares_an_absurd_size():
+    """A few hundred bytes must not make the parser work through billions of rows."""
+    bomb = re.sub(rb"xref\n0 \d+", b"xref\n0 999999999", make_pdf())
+    with pytest.raises(ValidationError) as exc:
+        validate_upload(bomb, "bomb.pdf")
+    assert exc.value.code == "malformed_file"
+
+
+def test_validate_upload_rejects_a_pdf_that_trips_the_parser():
+    """The parser fails on this with an error that is not its own type."""
+    broken = re.sub(
+        rb"3 0 obj\n<<\n/Type /Catalog\n/Pages 2 0 R\n>>",
+        b"3 0 obj 2 0 R",
+        make_pdf(pages=1),
+    )
+    assert b"Catalog" not in broken
+    with pytest.raises(ValidationError) as exc:
+        validate_upload(broken, "broken.pdf")
     assert exc.value.code == "malformed_file"
 
 
