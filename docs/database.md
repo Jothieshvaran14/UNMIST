@@ -11,7 +11,7 @@ responsibility rather than an application guarantee.
 | Target | Version | Use |
 | --- | --- | --- |
 | PostgreSQL | **16** (`postgres:16-alpine` locally and in CI) | Staging and production |
-| SQLite | Bundled with Python 3.10 | Local development and the dialect-independent test suite |
+| SQLite | Bundled with Python 3.12 | Local development and the dialect-independent test suite |
 
 PostgreSQL 15 is expected to work (nothing in the schema or queries is
 16-specific), but only **16** has been exercised. Do not extend a support claim

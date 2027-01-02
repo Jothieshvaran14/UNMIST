@@ -122,7 +122,7 @@ def _binary_ink(img: Image.Image) -> Optional[Image.Image]:
 def _row_densities(ink: Image.Image, width: int, height: int) -> list[float]:
     """Per-row ink fraction in [0, 1], computed at C level via BOX resize."""
     column = ink.resize((1, height))
-    return [value / 255.0 for value in column.getdata()]
+    return [value / 255.0 for value in column.tobytes()]
 
 
 def _column_densities(ink: Image.Image, box: tuple[int, int, int, int]) -> list[float]:
@@ -131,7 +131,7 @@ def _column_densities(ink: Image.Image, box: tuple[int, int, int, int]) -> list[
     band = ink.crop((left, top, right, bottom))
     width = right - left
     row = band.resize((width, 1))
-    return [value / 255.0 for value in row.getdata()]
+    return [value / 255.0 for value in row.tobytes()]
 
 
 def _merge_runs(starts_ends: list[tuple[int, int]]) -> list[tuple[int, int]]:

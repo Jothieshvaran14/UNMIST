@@ -55,7 +55,7 @@ migration job is `restart: "no"`.
 
 - Docker Engine 24+ with Compose v2.
 - Outbound access for image pulls (`postgres:16-alpine`,
-  `python:3.10-slim`, `node:24-alpine`, `nginxinc/nginx-unprivileged:1.27-alpine`).
+  `python:3.12-slim`, `node:24-alpine`, `nginxinc/nginx-unprivileged:1.27-alpine`).
 - A host with enough disk for the images, PostgreSQL data, and uploaded
   documents.
 

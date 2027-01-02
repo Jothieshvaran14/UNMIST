@@ -115,7 +115,7 @@ code → test mapping: [`docs/requirements-traceability.md`](docs/requirements-t
 
 | Layer | Choice |
 | --- | --- |
-| Language | Python 3.10+ |
+| Language | Python 3.12+ |
 | Web framework | FastAPI 0.144 / Starlette 1.3 |
 | Validation | Pydantic 2.12 |
 | ORM | SQLAlchemy 2.0 |
@@ -324,7 +324,7 @@ recognition, table/diagram reading, layout reconstruction, handwriting grading.
 
 ### Prerequisites
 
-- Python 3.10+
+- Python 3.12+
 - Node.js 18+ and npm
 
 ### 1. Backend
@@ -531,7 +531,7 @@ $env:PYTHONPATH="backend"
 python -m pytest backend/tests -q
 ```
 
-Last verified runs on Python 3.10:
+Last verified runs on Python 3.12:
 
 | Target | Result |
 | --- | --- |
@@ -547,12 +547,12 @@ the corresponding service.
 
 CI (`.github/workflows/ci.yml`) runs on pushes to `main` and on pull requests:
 
-- **`checks` (Python 3.10)** — flake8, isort, mypy, `alembic upgrade head` +
+- **`checks` (Python 3.12)** — flake8, isort, mypy, `alembic upgrade head` +
   `scripts/verify_migration.py`, the full pytest suite on SQLite (installs the
   documented `pdf` extra so real PDF rasterization stays covered), a gating
   bandit SAST run at medium severity and above, an informational all-severity
   bandit run, and an informational `pip-audit`.
-- **`postgres` (Python 3.10 + PostgreSQL 16)** — starts PostgreSQL 16 and an
+- **`postgres` (Python 3.12 + PostgreSQL 16)** — starts PostgreSQL 16 and an
   S3-compatible test service, applies the full migration chain, runs
   `scripts/verify_migration.py` against PostgreSQL, and runs the **full backend
   suite** with `DATABASE_URL` pointing at PostgreSQL. SQLite coverage is
@@ -640,8 +640,8 @@ See [`docs/security.md`](docs/security.md) for the threat model and full detail.
   `AES256`/`aws:kms`, but no encryption guarantee is claimed unless the bucket
   or volume actually enforces it.
 - **Dependency advisories:** the frontend's production `npm audit` is clean. On
-  the backend, `pip-audit` still reports advisories, most of them against Pillow
-  10.4.0; the full fix is Pillow 13, which needs Python 3.11 or newer.
+  the backend, `pip-audit` still reports advisories for `lxml`, `python-dotenv`,
+  `PyPDF2`, and `python-jose` with its `ecdsa` dependency.
 - **SAST and secret scanning run in CI.** Bandit gates on medium/high findings
   (the all-severity run is informational and prints the reviewed low-severity
   findings); gitleaks scans the full git history. The frontend job gates on

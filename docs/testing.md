@@ -66,7 +66,7 @@ test suite; real-model scoring is refused unless `--dataset-license` is given.
 
 ## Current state
 
-Last verified full runs on Python 3.10:
+Last verified full runs on Python 3.12:
 
 | Target | Result |
 | --- | --- |
@@ -363,7 +363,7 @@ the single migration head. CI runs the same checks in the `postgres` job.
 `.github/workflows/ci.yml` runs on pushes to `main` and on pull requests, as
 five jobs:
 
-**`checks` (Python 3.10)**
+**`checks` (Python 3.12)**
 
 1. **flake8** — style/lint.
 2. **isort** — import order (check-only).
@@ -378,7 +378,7 @@ five jobs:
    reviewed rather than suppressed.
 8. **pip-audit** — informational only (`continue-on-error: true`).
 
-**`postgres` (Python 3.10 + PostgreSQL 16)**
+**`postgres` (Python 3.12 + PostgreSQL 16)**
 
 1. Starts `postgres:16-alpine` and an `adobe/s3mock` S3-compatible service as
    job services.
