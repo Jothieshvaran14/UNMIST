@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ...models.learning import MasteryEstimate, MasteryState
+from ...models.user import User
 
 MODEL_VERSION = "bkt-provisional-v1"
 
@@ -85,6 +86,12 @@ def get_mastery(
     concept_id: str,
     org_id: Optional[str],
 ) -> MasteryEstimate:
+    # One writer per learner: ``org_id`` is NULL for personal study, where the
+    # unique constraint does not stop two first attempts from both inserting,
+    # and concurrent updates would otherwise lose evidence.
+    session.execute(
+        select(User.id).where(User.id == learner_id).with_for_update(key_share=True)
+    )
     estimate = session.execute(
         select(MasteryEstimate).where(
             MasteryEstimate.learner_id == learner_id,

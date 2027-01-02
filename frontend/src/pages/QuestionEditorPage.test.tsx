@@ -13,16 +13,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { QuestionEditorPage } from "@/pages/QuestionEditorPage";
 import { ToastProvider } from "@/components/ui";
 import * as api from "@/services/api";
-import type { Question, Topic } from "@/types/api";
+import type { KnowledgeGraph, Question, Topic } from "@/types/api";
 
 vi.mock("@/services/api", () => ({
   listTopics: vi.fn(),
+  getKnowledgeGraph: vi.fn(),
   getQuestion: vi.fn(),
   createQuestion: vi.fn(),
   updateQuestion: vi.fn(),
 }));
 
 const listTopics = vi.mocked(api.listTopics);
+const getKnowledgeGraph = vi.mocked(api.getKnowledgeGraph);
 const getQuestion = vi.mocked(api.getQuestion);
 const createQuestion = vi.mocked(api.createQuestion);
 const updateQuestion = vi.mocked(api.updateQuestion);
@@ -42,6 +44,8 @@ const question: Question = {
   id: "q1",
   topic_id: "t1",
   objective_id: null,
+  concept_id: null,
+  concept_name: null,
   version: 3,
   prompt: "What is 2 + 2?",
   question_type: "short_answer",
@@ -52,6 +56,13 @@ const question: Question = {
   checks: [{ kind: "numeric", expected: 4 }],
   reference_visible: true,
 };
+
+/** Only the node fields the picker reads. */
+function graphOf(...concepts: Array<[id: string, name: string]>): KnowledgeGraph {
+  return {
+    nodes: concepts.map(([id, canonical_name]) => ({ id, canonical_name })),
+  } as unknown as KnowledgeGraph;
+}
 
 function renderAt(entry: string) {
   return render(
@@ -71,6 +82,8 @@ function renderAt(entry: string) {
 describe("QuestionEditorPage", () => {
   beforeEach(() => {
     listTopics.mockReset();
+    getKnowledgeGraph.mockReset();
+    getKnowledgeGraph.mockResolvedValue(graphOf(["c1", "Addition"]));
     getQuestion.mockReset();
     createQuestion.mockReset();
     updateQuestion.mockReset();
@@ -173,5 +186,73 @@ describe("QuestionEditorPage", () => {
     expect(confirm).toHaveBeenCalled();
     expect(screen.queryByText("Question detail marker")).not.toBeInTheDocument();
     confirm.mockRestore();
+  });
+
+  it("links a new question to the chosen concept", async () => {
+    createQuestion.mockResolvedValue(question);
+    const user = userEvent.setup();
+    renderAt("/questions/new");
+
+    await screen.findByRole("option", { name: "Arithmetic foundations" });
+    await user.selectOptions(screen.getByLabelText(/^topic/i), "t1");
+    await screen.findByRole("option", { name: "Addition" });
+    await user.selectOptions(screen.getByLabelText(/^concept/i), "c1");
+    await user.type(screen.getByLabelText(/prompt/i), "What is 2 + 2?");
+    await user.click(screen.getByRole("button", { name: /create question/i }));
+
+    await waitFor(() =>
+      expect(createQuestion).toHaveBeenCalledWith(
+        expect.objectContaining({ concept_id: "c1" }),
+      ),
+    );
+    expect(getKnowledgeGraph.mock.calls[0]?.[0]).toMatchObject({ topic_id: "t1" });
+  });
+
+  it("keeps the saved concept when the concept list cannot be loaded", async () => {
+    getKnowledgeGraph.mockRejectedValue(new Error("offline"));
+    getQuestion.mockResolvedValue({
+      ...question,
+      concept_id: "c1",
+      concept_name: "Addition",
+    });
+    updateQuestion.mockResolvedValue(question);
+    const user = userEvent.setup();
+    renderAt("/questions/q1/edit");
+
+    await user.type(await screen.findByLabelText(/prompt/i), " Explain.");
+    expect(await screen.findByText(/concepts could not be loaded/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^concept/i)).toHaveValue("c1");
+    await user.click(screen.getByRole("button", { name: /save changes/i }));
+
+    await waitFor(() =>
+      expect(updateQuestion).toHaveBeenCalledWith(
+        "q1",
+        expect.objectContaining({ concept_id: "c1" }),
+      ),
+    );
+  });
+
+  it("clears the concept when the topic changes", async () => {
+    listTopics.mockResolvedValue({
+      items: [topic, { ...topic, id: "t2", name: "Geometry" }],
+      total: 2,
+      limit: 100,
+      offset: 0,
+    });
+    getQuestion.mockResolvedValue({
+      ...question,
+      concept_id: "c1",
+      concept_name: "Addition",
+    });
+    const user = userEvent.setup();
+    renderAt("/questions/q1/edit");
+
+    await screen.findByRole("option", { name: "Addition" });
+    getKnowledgeGraph.mockResolvedValue(graphOf());
+    await user.selectOptions(screen.getByLabelText(/^topic/i), "t2");
+
+    expect(screen.getByLabelText(/^concept/i)).toHaveValue("");
+    expect(await screen.findByText(/has no concepts yet/i)).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Addition" })).not.toBeInTheDocument();
   });
 });

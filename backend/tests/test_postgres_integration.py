@@ -16,9 +16,20 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from app.db import database_dialect
 from app.models.job import Job, JobStatus
+from app.models.knowledge import Concept, LearningObjective, Topic
+from app.models.learning import (
+    AssessmentAttempt,
+    CriterionResult,
+    MasteryEstimate,
+    Question,
+    Rubric,
+)
 from app.models.org import Org, OrgMembership
+from app.models.retention import RetentionSchedule
 from app.models.user import User
+from app.schemas.learning import ReviewResolveRequest
 from app.services import auth, jobs
+from app.services.learning import grading, progress, review
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
@@ -218,3 +229,142 @@ def test_reuse_revokes_a_descendant_that_is_being_rotated(db_session, session_fa
     with session_factory() as session:
         with pytest.raises(auth.AuthenticationError):
             auth.rotate_refresh_token(session, raw_token=third)
+
+
+def _linked_question(session, user, criteria: list[dict]) -> Question:
+    topic = Topic(name="Arithmetic", slug="arithmetic", created_by=user.id)
+    session.add(topic)
+    session.flush()
+    concept = Concept(topic_id=topic.id, stable_key="add", canonical_name="Addition")
+    session.add(concept)
+    session.flush()
+    objective = LearningObjective(
+        topic_id=topic.id, concept_id=concept.id, statement="Adds"
+    )
+    session.add(objective)
+    session.flush()
+    question = Question(
+        topic_id=topic.id, objective_id=objective.id, prompt="2 + 2?", checks=[]
+    )
+    session.add(question)
+    session.flush()
+    session.add(Rubric(question_id=question.id, version=1, criteria=criteria))
+    session.flush()
+    return question
+
+
+def _run_together(*calls) -> list:
+    barrier = threading.Barrier(len(calls))
+
+    def run(call):
+        barrier.wait()
+        return call()
+
+    with ThreadPoolExecutor(len(calls)) as pool:
+        return [f.result(timeout=20) for f in [pool.submit(run, c) for c in calls]]
+
+
+def test_simultaneous_attempts_share_one_mastery_row(db_session, session_factory):
+    """``org_id`` is NULL for personal study, so the unique key cannot help."""
+    user, _token = _signed_in_user(db_session)
+    question = _linked_question(
+        db_session,
+        user,
+        [{"id": "a", "max_points": 1, "check": {"kind": "numeric", "expected": 4}}],
+    )
+    attempt_ids = []
+    for _ in range(4):
+        attempt = grading.create_attempt(
+            db_session, question_id=question.id, learner_id=user.id, org_id=None
+        )
+        grading.submit_attempt(db_session, attempt=attempt, response_text="4")
+        attempt_ids.append(attempt.id)
+    db_session.commit()
+
+    def record(attempt_id):
+        with session_factory() as session:
+            progress.record_progress(session, session.get(AssessmentAttempt, attempt_id))
+            session.commit()
+
+    _run_together(*[lambda a=a: record(a) for a in attempt_ids])
+    [estimate] = db_session.execute(select(MasteryEstimate)).scalars().all()
+    assert estimate.evidence_count == 4
+    assert len(db_session.execute(select(RetentionSchedule)).scalars().all()) == 1
+
+
+def test_simultaneous_final_reviews_record_progress_once(db_session, session_factory):
+    user, _token = _signed_in_user(db_session)
+    question = _linked_question(
+        db_session,
+        user,
+        [
+            {"id": key, "max_points": 1, "check": {"kind": "prose_evidence"}}
+            for key in ("a", "b")
+        ],
+    )
+    attempt = grading.create_attempt(
+        db_session, question_id=question.id, learner_id=user.id, org_id=None
+    )
+    grading.submit_attempt(db_session, attempt=attempt, response_text="Because.")
+    db_session.commit()
+    result_ids = db_session.execute(select(CriterionResult.id)).scalars().all()
+    user_id, attempt_id = user.id, attempt.id
+
+    def resolve(result_id):
+        with session_factory() as session:
+            review.resolve_review(
+                session,
+                user=session.get(User, user_id),
+                result_id=result_id,
+                payload=ReviewResolveRequest(
+                    decision="correct", score=1, expected_revision=0
+                ),
+            )
+            session.commit()
+
+    _run_together(*[lambda r=r: resolve(r) for r in result_ids])
+    db_session.expire_all()
+    assert db_session.get(AssessmentAttempt, attempt_id).review_state == "resolved"
+    [estimate] = db_session.execute(select(MasteryEstimate)).scalars().all()
+    assert estimate.evidence_count == 1
+
+
+def test_one_attempt_cannot_be_submitted_twice_at_once(
+    client, db_session, session_factory
+):
+    """Two clicks must not count one answer as two pieces of evidence."""
+    credentials = {"email": "double@example.com", "password": "a-strong-enough-pass"}
+    client.post("/api/v1/auth/register", json=credentials)
+    token = client.post("/api/v1/auth/login", json=credentials).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    user = db_session.execute(
+        select(User).where(User.email == credentials["email"])
+    ).scalar_one()
+    question = _linked_question(
+        db_session,
+        user,
+        [{"id": "a", "max_points": 1, "check": {"kind": "numeric", "expected": 4}}],
+    )
+    db_session.commit()
+    attempt = client.post(
+        "/api/v1/assessments", json={"question_id": question.id}, headers=headers
+    ).json()
+
+    with session_factory() as other:
+        other.execute(
+            select(AssessmentAttempt)
+            .where(AssessmentAttempt.id == attempt["id"])
+            .with_for_update()
+        ).scalar_one().status = "graded"
+        other.flush()
+        with ThreadPoolExecutor(1) as pool:
+            second = pool.submit(
+                client.post,
+                f"/api/v1/assessments/{attempt['id']}/submit",
+                json={"response_text": "4"},
+                headers=headers,
+            )
+            with pytest.raises(FutureTimeoutError):
+                second.result(timeout=1)
+            other.commit()
+            assert second.result(timeout=10).status_code == 409

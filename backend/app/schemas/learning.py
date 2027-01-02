@@ -10,10 +10,19 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 QUESTION_TYPE_PATTERN = "^(short_answer|code|numeric|essay|multiple_choice)$"
 
 
+def _validate_single_link(payload) -> None:
+    """An objective already names its concept, so only one may be given."""
+    if payload.objective_id and payload.concept_id:
+        raise ValueError("Send either objective_id or concept_id, not both")
+
+
 class QuestionCreateRequest(BaseModel):
     org_id: Optional[str] = None
     topic_id: str
     objective_id: Optional[str] = None
+    # The concept this question is evidence for. Without one (and without an
+    # objective that names one) attempts cannot update mastery.
+    concept_id: Optional[str] = None
     prompt: str = Field(min_length=1)
     question_type: str = Field(
         default="short_answer",
@@ -22,6 +31,11 @@ class QuestionCreateRequest(BaseModel):
     reference_answer: Optional[str] = None
     checks: list[dict] = Field(default_factory=list)
 
+    @model_validator(mode="after")
+    def _one_link(self) -> "QuestionCreateRequest":
+        _validate_single_link(self)
+        return self
+
 
 class QuestionUpdateRequest(BaseModel):
     """Partial question update with optimistic concurrency.
@@ -29,17 +43,24 @@ class QuestionUpdateRequest(BaseModel):
     ``expected_version`` is the question version the editor loaded. A stale
     value is rejected with 409 instead of silently overwriting a concurrent
     author's change. Omitted nullable fields keep their current value; sending
-    ``null`` explicitly clears ``objective_id`` or ``reference_answer``.
+    ``null`` explicitly clears ``objective_id``, ``concept_id`` or
+    ``reference_answer``.
     """
 
     org_id: Optional[str] = None
     expected_version: int = Field(ge=1)
     topic_id: Optional[str] = None
     objective_id: Optional[str] = None
+    concept_id: Optional[str] = None
     prompt: Optional[str] = Field(default=None, min_length=1)
     question_type: Optional[str] = Field(default=None, pattern=QUESTION_TYPE_PATTERN)
     reference_answer: Optional[str] = None
     checks: Optional[list[dict]] = None
+
+    @model_validator(mode="after")
+    def _one_link(self) -> "QuestionUpdateRequest":
+        _validate_single_link(self)
+        return self
 
 
 class QuestionSummaryResponse(BaseModel):
@@ -69,6 +90,9 @@ class QuestionResponse(BaseModel):
     id: str
     topic_id: str
     objective_id: Optional[str]
+    # The concept whose mastery this question updates, through its objective.
+    concept_id: Optional[str]
+    concept_name: Optional[str]
     version: int
     prompt: str
     question_type: str

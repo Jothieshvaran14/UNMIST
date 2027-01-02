@@ -419,7 +419,7 @@ overwriting the machine result.
 | Reviewer, time and audit recorded | ✅ | `reviewed_at`, `reviewed_by`, append-only `criterion_reviews` rows + audit event |
 | Single-shot conflict handling | ✅ | `review_revision` + unique `criterion_result_id`; duplicate/stale resolution returns `409` |
 | Attempt score recomputed from effective criterion points | ✅ | `Attempt.score` is final; `machine_score` preserves the deterministic total |
-| Mastery/progress recomputed after review | ❌ by design | documented limitation; review changes the attempt score only |
+| Mastery/progress recorded after review | ✅ | recorded once, when the last pending criterion is resolved; `test_mastery_tracking.py` |
 
 **Authorization:** question/rubric authoring is gated by the same
 `authorize_topic_access` rule used everywhere else (personal topics to their
@@ -468,6 +468,7 @@ check and the production `npm audit` gate are clean.
 | Feature | Status | Evidence |
 | --- | --- | --- |
 | Bayesian Knowledge Tracing mastery update | ⚠️ provisional | `test_mastery.py`; **uncalibrated** (`provisional-v1`) |
+| Questions linked to a concept, so attempts update mastery and schedule reviews | ✅ | `concept_id` on questions, picker in the question editor; `test_mastery_tracking.py` |
 | Mastery state thresholds (insufficient/learning/demonstrated) | ✅ | `test_mastery.py` |
 | Prerequisite-gap diagnosis (competing hypotheses) | ✅ | `test_diagnosis.py` |
 | Information-gain question selection | ✅ | `test_diagnosis.py` |

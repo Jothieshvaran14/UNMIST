@@ -440,7 +440,12 @@ def resolve_review(
     result.reviewed_at = now
 
     session.flush()
+    # Two reviewers can finish an attempt's last criteria at the same time. The
+    # lock makes the second one see the first one's decision. ``key_share``
+    # because the review row inserted above already holds a key-share lock here.
+    session.refresh(attempt, with_for_update={"key_share": True})
     _recompute_attempt(session, attempt)
+    progress_service.record_progress(session, attempt)
     record_audit(
         session,
         action="learning.review.resolve",

@@ -127,8 +127,12 @@ model changes an existing API contract.
   deterministic total. `review_revision` plus a unique
   `criterion_result_id` make resolution single-shot (duplicate/stale → `409`).
 - Migration `f3a9c1d7e2b4` adds the attempt review columns, the criterion review
-  columns and the `criterion_reviews` table. Mastery and progress are not
-  recomputed after a review correction (documented limitation).
+  columns and the `criterion_reviews` table. An attempt that needs
+  human review updates mastery and retention once, when its last criterion is
+  resolved.
+- A question counts toward the concept named by its learning objective. Authors
+  set it with `concept_id` on `POST`/`PATCH /questions`; without one, attempts
+  do not change mastery or schedule reviews.
 
 ### Document processing pipeline (Checkpoint C)
 

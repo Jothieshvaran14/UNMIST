@@ -390,8 +390,8 @@ export function QuestionDetailPage() {
                   <span className="mono">{q.topic_id}</span>
                 )}
               </dd>
-              <dt>Objective</dt>
-              <dd className="mono">{q.objective_id ?? "not linked"}</dd>
+              <dt>Concept</dt>
+              <dd>{q.concept_name ?? "Not linked. Attempts do not update mastery."}</dd>
               <dt>Created</dt>
               <dd>{formatDate(q.created_at)}</dd>
             </dl>
