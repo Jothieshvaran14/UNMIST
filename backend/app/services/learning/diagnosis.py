@@ -17,8 +17,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ...errors import NotFoundError
-from ...models.knowledge import Concept, GraphVersion
-from ...models.learning import AssessmentAttempt, Diagnosis, Question
+from ...models.knowledge import Concept, GraphVersion, LearningObjective
+from ...models.learning import (
+    AssessmentAttempt,
+    Diagnosis,
+    MasteryEstimate,
+    MasteryState,
+    Question,
+    Rubric,
+)
 from . import mastery as mastery_service
 
 
@@ -66,51 +73,105 @@ def build_hypotheses(
         ).scalar_one_or_none()
         if prerequisite is None:
             continue
-        estimate = mastery_service.get_mastery(
-            session, learner_id=learner_id, concept_id=prerequisite.id, org_id=org_id
+        # Only read: creating an estimate here would list a concept the learner
+        # was never asked about among their results.
+        estimate = session.execute(
+            select(MasteryEstimate).where(
+                MasteryEstimate.learner_id == learner_id,
+                MasteryEstimate.concept_id == prerequisite.id,
+                MasteryEstimate.org_id == org_id,
+            )
+        ).scalar_one_or_none()
+        probability = (
+            estimate.mastery_probability if estimate else mastery_service.P_INIT
         )
-        probability = estimate.mastery_probability
+        evidence_count = estimate.evidence_count if estimate else 0
         hypotheses.append(
             {
                 "concept_id": prerequisite.id,
                 "stable_key": prerequisite.stable_key,
                 "canonical_name": prerequisite.canonical_name,
                 "mastery_probability": probability,
-                "evidence_count": estimate.evidence_count,
-                "likely_gap": probability < 0.6,
+                "evidence_count": evidence_count,
+                "likely_gap": mastery_service.classify(probability, evidence_count)
+                == MasteryState.failing.value,
                 "information_gain": _expected_information_gain(probability),
             }
         )
     return hypotheses
 
 
-def select_diagnostic_target(hypotheses: list[dict]) -> Optional[dict]:
-    """Choose the prerequisite with the most useful uncertainty to resolve."""
-    if not hypotheses:
-        return None
-    # Prefer likely gaps, then highest information gain.
-    gaps = [h for h in hypotheses if h["likely_gap"]] or hypotheses
-    return max(gaps, key=lambda h: h["information_gain"])
+def _too_little_evidence(hypothesis: dict) -> bool:
+    state = mastery_service.classify(
+        hypothesis["mastery_probability"], hypothesis["evidence_count"]
+    )
+    return state in {
+        MasteryState.never_assessed.value,
+        MasteryState.insufficient_evidence.value,
+    }
+
+
+def select_diagnostic_question(
+    session: Session, *, learner_id: str, hypotheses: list[dict]
+) -> Optional[tuple[dict, Question]]:
+    """Choose the open hypothesis worth testing next that has a question.
+
+    Prerequisites the learner has already shown they know are not tested again.
+    """
+    open_hypotheses = [
+        h for h in hypotheses if h["likely_gap"] or _too_little_evidence(h)
+    ]
+    for hypothesis in sorted(
+        open_hypotheses, key=lambda h: h["information_gain"], reverse=True
+    ):
+        question = available_diagnostic_question(
+            session, learner_id=learner_id, concept_id=hypothesis["concept_id"]
+        )
+        if question is not None:
+            return hypothesis, question
+    return None
 
 
 def available_diagnostic_question(
     session: Session, *, learner_id: str, concept_id: str
 ) -> Optional[Question]:
-    """Return an unattempted question for a concept, if any."""
-    concept = session.get(Concept, concept_id)
-    if concept is None:
-        return None
+    """Return an unattempted, gradable question about this concept, if any.
+
+    A question is about a concept only through its objective. Another question
+    from the same topic would say nothing about the prerequisite in doubt.
+    """
     attempted = select(AssessmentAttempt.question_id).where(
         AssessmentAttempt.learner_id == learner_id
     )
-    question = session.execute(
+    return session.execute(
         select(Question)
-        .where(Question.topic_id == concept.topic_id)
+        .join(LearningObjective, LearningObjective.id == Question.objective_id)
+        .where(LearningObjective.concept_id == concept_id)
         .where(Question.id.not_in(attempted))
-        .order_by(Question.created_at.asc())
+        .where(Question.id.in_(select(Rubric.question_id)))
+        .order_by(Question.created_at.asc(), Question.id)
         .limit(1)
     ).scalar_one_or_none()
-    return question
+
+
+def _conclude(hypotheses: list[dict]) -> str:
+    """Say what the recorded evidence supports, and nothing more."""
+    gaps = [h for h in hypotheses if h["likely_gap"]]
+    if gaps:
+        weakest = min(gaps, key=lambda h: h["mastery_probability"])
+        return (
+            f"Most likely gap: {weakest['canonical_name']} "
+            f"(mastery {weakest['mastery_probability']:.2f}, "
+            f"evidence {weakest['evidence_count']})."
+        )
+    unknown = [h["canonical_name"] for h in hypotheses if _too_little_evidence(h)]
+    if unknown:
+        return (
+            "No gap can be named yet: there is too little evidence about "
+            + ", ".join(unknown)
+            + "."
+        )
+    return "No likely gap: the evidence on every prerequisite is good."
 
 
 def diagnose(
@@ -127,9 +188,8 @@ def diagnose(
     hypotheses = build_hypotheses(
         session, learner_id=learner_id, concept=concept, org_id=org_id
     )
-    target = select_diagnostic_target(hypotheses)
 
-    if target is None:
+    if not hypotheses:
         diagnosis = Diagnosis(
             learner_id=learner_id,
             concept_id=concept_id,
@@ -146,44 +206,36 @@ def diagnose(
         session.flush()
         return diagnosis
 
-    question = available_diagnostic_question(
-        session, learner_id=learner_id, concept_id=target["concept_id"]
+    selected = select_diagnostic_question(
+        session, learner_id=learner_id, hypotheses=hypotheses
     )
-    if question is None:
-        diagnosis = Diagnosis(
-            learner_id=learner_id,
-            concept_id=concept_id,
-            org_id=org_id,
-            hypotheses=hypotheses,
-            status="insufficient_evidence",
-            conclusion=(
-                "Candidate prerequisite gaps were identified, but no diagnostic "
-                "question is available to distinguish between them."
-            ),
-            evidence_summary=(
-                "Hypotheses: "
-                + ", ".join(h["canonical_name"] for h in hypotheses)
-            ),
+    conclusion = _conclude(hypotheses)
+    if selected is not None:
+        status = "awaiting_response"
+        evidence_summary = (
+            f"The next question tests {selected[0]['canonical_name']}, chosen by "
+            "expected information gain among the prerequisites still in doubt."
         )
-        session.add(diagnosis)
-        session.flush()
-        return diagnosis
+    else:
+        undecided = any(_too_little_evidence(h) for h in hypotheses) and not any(
+            h["likely_gap"] for h in hypotheses
+        )
+        status = "insufficient_evidence" if undecided else "completed"
+        evidence_summary = "Prerequisites considered: " + ", ".join(
+            h["canonical_name"] for h in hypotheses
+        )
+        if undecided:
+            conclusion += " There is no unanswered question about them to ask next."
 
     diagnosis = Diagnosis(
         learner_id=learner_id,
         concept_id=concept_id,
         org_id=org_id,
         hypotheses=hypotheses,
-        selected_question_id=question.id,
-        status="awaiting_response",
-        conclusion=(
-            f"Most likely gap: {target['canonical_name']} "
-            f"(mastery {target['mastery_probability']:.2f}, "
-            f"evidence {target['evidence_count']})."
-        ),
-        evidence_summary=(
-            "Selected by expected information gain among candidate prerequisite gaps."
-        ),
+        selected_question_id=selected[1].id if selected else None,
+        status=status,
+        conclusion=conclusion,
+        evidence_summary=evidence_summary,
     )
     session.add(diagnosis)
     session.flush()
